@@ -36,6 +36,18 @@ export function parseFlag(value: string | undefined, fallback: boolean): boolean
   return fallback;
 }
 
+/** Dev server only (e2e tests): window.__FILENYMOUS_FLAGS__ = { NAME: true }. Stripped from production builds. */
+function devOverride(name: FlagName): boolean | undefined {
+  try {
+    const env = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
+    if (!env?.DEV) return undefined;
+    const v = (globalThis as { __FILENYMOUS_FLAGS__?: Partial<Record<FlagName, boolean>> }).__FILENYMOUS_FLAGS__?.[name];
+    return typeof v === "boolean" ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function flag(name: FlagName): boolean {
-  return parseFlag(envValue(name), FLAG_DEFAULTS[name]);
+  return devOverride(name) ?? parseFlag(envValue(name), FLAG_DEFAULTS[name]);
 }

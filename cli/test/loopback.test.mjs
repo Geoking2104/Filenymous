@@ -165,3 +165,62 @@ test("phase 1: signed webhooks (all events), receipts on both sides, hash + rece
   assert.equal(other.code, 1);
   assert.match(other.stderr, /file-mismatch/);
 });
+
+test("--async: upload exits right away, receive later from the relay, status shows the receipt, revoke deletes", { timeout: 90_000 }, async () => {
+  const { spawn } = await import("node:child_process");
+  const { resolve: res, dirname: dn } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const { existsSync } = await import("node:fs");
+  const store = mkdtempSync(join(tmpdir(), "fncli-async-store-"));
+  const port = 23000 + Math.floor(Math.random() * 3000);
+  const proc = spawn(process.execPath, [res(dn(fileURLToPath(import.meta.url)), "../../p2p-signal/server.js")], { env: { ...process.env, PORT: String(port), STUN_URLS: "", REDIS_URL: "", ASYNC_RELAY_ENABLED: "1", ASYNC_STORAGE_DIR: store }, stdio: "pipe" });
+  await new Promise((ok, ko) => {
+    const t = setTimeout(() => ko(new Error("relay did not start")), 10_000);
+    proc.stdout.on("data", (d) => String(d).includes("listening") && (clearTimeout(t), ok()));
+  });
+  try {
+    const sig = ["--signal", `ws://127.0.0.1:${port}`, "--app-url", "http://localhost:5173/"];
+    const data = randomBytes(700_000 + 3);
+    writeFileSync(join(dir, "async.bin"), data);
+    const up = await runCli(["upload", "--async", join(dir, "async.bin"), "--ttl", "1h", "--max-downloads", "2", "--json", ...sig], { env: { FILENYMOUS_PASSWORD: "pw async" } }).done;
+    assert.equal(up.code, 0, up.stderr);
+    const created = JSON.parse(up.stdout.trim().split("\n").find((l) => l.includes("share.created")));
+    assert.equal(created.mode, "async");
+    assert.equal(created.protected, true);
+    assert.match(created.link, /^http:\/\/localhost:5173\/#async:[A-Za-z0-9_-]{22}\/[A-Za-z0-9_-]{22}$/);
+    assert.match(created.manageLink, /#async-manage:/);
+    assert.ok(existsSync(join(store, created.id)), "ciphertext on the relay disk");
+    // The uploader has exited; a recipient downloads later.
+    const bad = await runCli(["receive", created.link, "-o", join(dir, "ra0"), "--password", "nope", ...sig]).done;
+    assert.equal(bad.code, 1);
+    assert.match(bad.stderr, /wrong password \(4 attempts left\)/);
+    const r = await runCli(["receive", created.link, "-o", join(dir, "ra1"), "--receipt", join(dir, "ra1.json"), ...sig], { env: { FILENYMOUS_PASSWORD: "pw async" } }).done;
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(sha(readFileSync(join(dir, "ra1/async.bin"))), sha(data));
+    const receipt = JSON.parse(readFileSync(join(dir, "ra1.json"), "utf8"));
+    assert.equal(receipt.passwordProtected, true);
+    assert.ok(!JSON.stringify(receipt).includes("async.bin"));
+    const st = await runCli(["async", "status", created.manageLink, "--json", ...sig]).done;
+    assert.equal(st.code, 0, st.stderr);
+    const status = JSON.parse(st.stdout.trim());
+    assert.equal(status.downloads, 1);
+    assert.equal(status.remaining, 1);
+    assert.equal(status.receipts.length, 1);
+    assert.equal(status.receipts[0].verified, true);
+    const rv = await runCli(["async", "revoke", created.manageLink, ...sig]).done;
+    assert.equal(rv.code, 0, rv.stderr);
+    assert.equal(existsSync(join(store, created.id)), false);
+    const late = await runCli(["receive", created.link, "-o", join(dir, "ra2"), ...sig]).done;
+    assert.equal(late.code, 1);
+    assert.match(late.stderr, /no longer exists/);
+  } finally {
+    proc.kill();
+  }
+});
+
+test("--async against a relay with the flag off: clear error, exit 1", { timeout: 30_000 }, async () => {
+  writeFileSync(join(dir, "off.bin"), "x");
+  const r = await runCli(["upload", "--async", join(dir, "off.bin"), ...common()]).done;
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /not enabled on this server/);
+});

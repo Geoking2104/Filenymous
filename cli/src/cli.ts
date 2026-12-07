@@ -16,6 +16,8 @@ import { P2PReceiver, P2PSender, type ReceiverState, type SenderState } from "..
 import { WallAgent, runJsonl, runMcp, startHttpBridge } from "./wall";
 import { startA2aBridge } from "./a2a";
 import { vault } from "./vault";
+import { asyncCmd, asyncReceive, asyncUpload, type AsyncCliIo } from "./asyncRelay";
+import { parseAsyncLink } from "../../ui/src/async/core";
 
 declare const __VERSION__: string;
 
@@ -24,6 +26,9 @@ const HELP = `filenymous ${__VERSION__} — end-to-end encrypted P2P file sharin
 Usage:
   filenymous upload <file...> [options]     share files; stays online until done
   filenymous receive <link|code> [options]  download a share into a directory
+  filenymous upload --async <file...>       encrypt + upload to the async relay, print the link, exit
+  filenymous async status|revoke <manage-link>
+                                            follow or delete an async share
   filenymous hash <file...>                 integrity hash (sha256-chain-v1), as in receipts
   filenymous receipt verify <receipt.json> --link <link> [--file <f>…]
                                             check a signed transfer receipt
@@ -49,12 +54,17 @@ upload options:
   --expires <iso-date>    bind an expiry into the link (e.g. 2026-10-20T18:00:00Z);
                           recipients see a countdown, nobody can connect after it
   --stream                let web recipients play audio/video while it downloads
+  --async                 optional async relay: the recipient can download after this
+                          process exits (ciphertext only on the relay; --ttl default 24h,
+                          max 7d; --max-downloads 0 = unlimited; prints a private
+                          manage link for status/receipts/revoke; not with --stream)
   --allow-empty           exit 0 even if the TTL expires with zero downloads (default exit 2)
   --json                  machine-readable JSON lines on stdout
   --app-url <url>         web app base for links (default ${DEFAULT_APP_URL})
 
 receive options:
   -o, --output <dir>      destination directory (default .)
+                          (async links #async:… download from the relay directly)
   --password <pw>         password for protected shares (or env FILENYMOUS_PASSWORD)
   --timeout <dur>         give up if nothing completes in time (default 30m)
   --receipt <file>        save the signed transfer receipt (JSON) to <file>
@@ -95,6 +105,7 @@ vault options (credentials stay in process memory, never on disk):
 
 common:
   --signal <wss-url>      signaling relay (default ${DEFAULT_SIGNAL_URL})
+  --async-url <url>       async relay API (default: <signal as https>/api/async)
   -q, --quiet             no progress on stderr
   -h, --help, -v, --version
 `;
@@ -115,6 +126,8 @@ const { values: o, positionals } = parseArgs({
     file: { type: "string", multiple: true },
     "allow-empty": { type: "boolean" },
     stream: { type: "boolean" },
+    async: { type: "boolean" },
+    "async-url": { type: "string" },
     expires: { type: "string" },
     json: { type: "boolean" },
     "app-url": { type: "string" },
@@ -179,8 +192,15 @@ async function postWebhook(url: string, payload: WebhookPayload, secret?: string
   }
 }
 
+const asyncIo = (): AsyncCliIo => ({ err, emit: (x) => void emit(x), progress, endProgress: () => void endProgress(), json: !!o.json, quiet: !!o.quiet });
+
 async function upload(paths: string[]): Promise<number> {
   if (!paths.length) throw new Error("upload: missing file (try: filenymous upload app.zip --ttl 1h)");
+  if (o.async) {
+    if (o.stream) throw new Error("--async cannot be combined with --stream");
+    if (o.expires || o.webhook || o.receipts) throw new Error("--async: --expires, --webhook and --receipts are not supported (use --ttl, and `filenymous async status <manage-link>` for receipts)");
+    return asyncUpload(paths, { ttl: o.ttl, maxDownloads: o["max-downloads"], password: o.password ?? process.env.FILENYMOUS_PASSWORD ?? undefined, appUrl: o["app-url"] ?? DEFAULT_APP_URL }, asyncIo());
+  }
   let expires: number | undefined;
   if (o.expires) {
     const at = Date.parse(o.expires);
@@ -293,6 +313,7 @@ function ask(question: string): Promise<string> {
 }
 
 async function receive(input: string | undefined): Promise<number> {
+  if (parseAsyncLink(input ?? "")) return asyncReceive(input!, { output: o.output, password: o.password ?? process.env.FILENYMOUS_PASSWORD ?? undefined, receipt: o.receipt }, asyncIo());
   const parsed = parseShareInput(input ?? "");
   if (!parsed) throw new Error("receive: give a Filenymous link (…#p2p:123-456-ABC/secret) or a code");
   const dir = resolve(o.output ?? ".");
@@ -469,6 +490,9 @@ async function main(): Promise<number> {
   if (o.help || !cmd) { process.stdout.write(HELP); return cmd || o.help ? 0 : 1; }
   if (cmd === "vault") return vault(rest, o);
   installBrowserShims(o.signal ?? process.env.FILENYMOUS_SIGNAL_URL ?? DEFAULT_SIGNAL_URL);
+  const asyncUrl = o["async-url"] ?? process.env.FILENYMOUS_ASYNC_URL;
+  if (asyncUrl) (globalThis as { __FILENYMOUS_ASYNC_URL__?: string }).__FILENYMOUS_ASYNC_URL__ = asyncUrl;
+  if (cmd === "async") return asyncCmd(rest, asyncIo());
   if (cmd === "upload" || cmd === "send") return upload(rest);
   if (cmd === "receive" || cmd === "get") return receive(rest[0]);
   if (cmd === "hash") return hashCmd(rest);

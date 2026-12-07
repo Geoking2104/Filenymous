@@ -14,6 +14,10 @@ on:
         description: "per-file backups of overwritten app files (disable on a tight quota; roll back by redeploying the previous SHA)"
         type: boolean
         default: true
+      async_relay:
+        description: "build with the async relay UI (FR-01) — only once the relay runs with ASYNC_RELAY_ENABLED=1"
+        type: boolean
+        default: false
 
 env:
   # onnxruntime-node (via @huggingface/transformers) tries to download a CUDA
@@ -36,6 +40,8 @@ jobs:
           node-version: 20
       - name: Build UI (base /app/)
         working-directory: ui
+        env:
+          VITE_FLAG_ASYNC_RELAY_ENABLED: ${{ inputs.async_relay && 'on' || 'off' }}
         run: |
           npm ci --no-audit --no-fund
           npm run build -- --base=/app/

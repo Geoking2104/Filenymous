@@ -15,6 +15,7 @@ npm start          # ws://127.0.0.1:8789, http://127.0.0.1:8789/health
 |---|---|
 | `ws(s)://…/` | Signaling (`join`, `signal`, `leave`, `room-*`). A browser Origin must match `ALLOWED_ORIGIN`; clients without an Origin header (the Filenymous CLI) are accepted, and browser-extension origins when listed (see below). |
 | `GET /health` | `{ ok, rooms, roomSessions, turn }`, for monitoring. |
+| `/api/async/…` | Optional async relay (FR-01), **off** unless `ASYNC_RELAY_ENABLED=1`: encrypted chunks on disk, metadata in Redis, see `docs/PROTOCOL-ASYNC.md`. Answers `404 async-disabled` when off. |
 | `GET /ice` | `{ iceServers }` for `RTCPeerConnection`: STUN plus short-lived TURN credentials. CORS is limited to `ALLOWED_ORIGIN`. |
 
 The `/filenymous-signal` prefix is stripped, so `https://www.opendpe.net/filenymous-signal/health` works behind nginx.
@@ -31,11 +32,19 @@ The `/filenymous-signal` prefix is stripped, so `https://www.opendpe.net/filenym
 - `TURN_USERNAME` / `TURN_CREDENTIAL`: static fallback (discouraged).
 - `ROOM_TTL_MS`, `RATE_LIMIT_*`, `MAX_*`, `PING_INTERVAL_MS` (25 s WebSocket keepalive).
 
+- Async relay (all optional, async is off by default):
+  `ASYNC_RELAY_ENABLED` (`1` to enable), `ASYNC_STORAGE_DIR` (default `/var/lib/filenymous-async`),
+  `ASYNC_MAX_SHARE_BYTES` (2 GiB), `ASYNC_MAX_TOTAL_BYTES` (10 GiB, reserved as chunkCount × 64 KiB frame),
+  `ASYNC_MAX_TTL_S` (7 d), `ASYNC_DEFAULT_TTL_S` (24 h), `ASYNC_UPLOAD_WINDOW_S` (1 h), `ASYNC_DL_TOKEN_TTL_S` (6 h),
+  `ASYNC_MAX_DOWNLOADS` (100), `ASYNC_MAX_PW_ATTEMPTS` (5), `ASYNC_CREATE_PER_HOUR` (20 per client),
+  `ASYNC_CHUNK_PUT_PER_MIN` (6000), `ASYNC_CHUNK_GET_PER_MIN` (12000), `ASYNC_READ_PER_MIN` (120), `ASYNC_AUTH_PER_MIN` (20),
+  `ASYNC_SWEEP_MS` (60 000). Deployment steps: `docs/DEPLOY-ASYNC.fr.md`; nginx: `nginx-async-location.conf`.
+
 Keep secrets in `/etc/filenymous-signal.env` (loaded by `filenymous-signal.service` via `EnvironmentFile=`). Never commit them.
 
 ## Production deployment (www.opendpe.net)
 
-1. Copy `server.js`, `package.json` and `package-lock.json` to `/opt/filenymous-signal/app`, then run `npm ci --omit=dev`.
+1. Copy `server.js`, `vault.js`, `reports.js`, `async.js`, `package.json` and `package-lock.json` to `/opt/filenymous-signal/app`, then run `npm ci --omit=dev`.
 2. Install `filenymous-signal.service` in `/etc/systemd/system/`, create `/etc/filenymous-signal.env` (mode 0640, owned by root:filenymous-signal) with `TURN_URLS` and `TURN_SECRET`, then run `systemctl daemon-reload && systemctl restart filenymous-signal`.
 3. Make sure the nginx snippet `filenymous-signal-location.conf` matches `nginx-opendpe-location.conf`: WebSocket upgrade headers, `X-Real-IP`, and 3600 s timeouts. Then run `nginx -t && systemctl reload nginx`.
 4. Check it: `curl https://www.opendpe.net/filenymous-signal/health` and `curl -H 'Origin: https://filenymous.eu' https://www.opendpe.net/filenymous-signal/ice`.

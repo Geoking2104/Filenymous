@@ -12,6 +12,9 @@ import { sensitiveNames } from "../protocol/sensitive";
 import P2PSendPanel from "../p2p/P2PSendPanel";
 import P2PReceivePanel from "../p2p/P2PReceivePanel";
 import { isP2PHash, parseShareInput, shareFragment } from "../p2p/protocol";
+import { flag } from "../flags";
+import { ASYNC_MAX_SHARE_BYTES, isAsyncHash, isAsyncManageHash } from "../async/core";
+import { AsyncManagePanel, AsyncOption, AsyncReceivePanel, AsyncSendPanel, DEFAULT_ASYNC_CHOICE, type AsyncChoice } from "../async/AsyncPanels";
 import { expiryFromChoice, localInputValue, type ExpiryChoice } from "../p2p/expiry";
 import { p2pSupported } from "../p2p/config";
 import { formatBytes } from "../ux-v3/types";
@@ -110,6 +113,10 @@ export default function HomeApp({ hash }: { hash: string }) {
   const more = useRef<HTMLInputElement>(null);
   const [password, setPassword] = useState("");
   const [stream, setStream] = useState(false);
+  // FR-01 async relay (flag OFF by default: none of this renders or runs).
+  const asyncOn = flag("ASYNC_RELAY_ENABLED");
+  const [asyncChoice, setAsyncChoice] = useState<AsyncChoice>(DEFAULT_ASYNC_CHOICE);
+  const [asyncSending, setAsyncSending] = useState<File[] | null>(null);
   const [expiryChoice, setExpiryChoice] = useState<ExpiryChoice>("none");
   const [expiryCustom, setExpiryCustom] = useState(() => localInputValue(Date.now() + 2 * 86_400_000));
   const [expires, setExpires] = useState<number | undefined>(undefined);
@@ -155,6 +162,8 @@ export default function HomeApp({ hash }: { hash: string }) {
     // (only when something would be lost; the services hold the leave guard).
     if (!(await confirmLeave())) return;
     setSending(null);
+    setAsyncSending(null);
+    setAsyncChoice(DEFAULT_ASYNC_CHOICE);
     setPicked([]);
     setPassword("");
     setStream(false);
@@ -222,6 +231,12 @@ export default function HomeApp({ hash }: { hash: string }) {
     body = <ReportInboxPanel />;
   } else if (route === "report-follow") {
     body = <ReportFollowPanel />;
+  } else if (asyncOn && isAsyncManageHash(hash)) {
+    body = <AsyncManagePanel hash={hash} />;
+  } else if (asyncOn && isAsyncHash(hash)) {
+    body = <AsyncReceivePanel hash={hash} />;
+  } else if (asyncOn && asyncSending) {
+    body = <AsyncSendPanel files={asyncSending} password={password} choice={asyncChoice} onStop={() => void reset()} />;
   } else if (receiving) {
     body = <P2PReceivePanel hash={hash} onStreamable={setRxStream} />;
   } else if (sending) {
@@ -312,7 +327,8 @@ export default function HomeApp({ hash }: { hash: string }) {
         </div>
         )}
 
-        {!p2pSupported() && <div className="v3-warn">{t("p2p.unsupported")}</div>}
+        {asyncOn && <AsyncOption value={asyncChoice} onChange={setAsyncChoice} totalBytes={total} stream={stream} />}
+        {!p2pSupported() && !(asyncOn && asyncChoice.enabled && !stream) && <div className="v3-warn">{t("p2p.unsupported")}</div>}
         <div className="pz-actions">
           <button type="button" className="pz-btn-ghost" onClick={() => { setPicked([]); setPassword(""); setStream(false); setExpiryChoice("none"); }}>
             {t("common.cancel")}
@@ -321,12 +337,13 @@ export default function HomeApp({ hash }: { hash: string }) {
             type="button"
             className="pz-btn"
             data-testid="start-send"
-            disabled={!p2pSupported() || (stream && expiryChoice !== "none" && !expiryFromChoice(expiryChoice, expiryCustom))}
+            disabled={(!p2pSupported() && !(asyncOn && asyncChoice.enabled && !stream)) || (stream && expiryChoice !== "none" && !expiryFromChoice(expiryChoice, expiryCustom))}
             onClick={() => {
               // Durations count from now; tests may force a short expiry.
               const testS = Number((window as { __FILENYMOUS_TEST_EXPIRY_S__?: number }).__FILENYMOUS_TEST_EXPIRY_S__) || 0;
               setExpires(stream ? (testS ? Math.floor(Date.now() / 1000) + testS : expiryFromChoice(expiryChoice, expiryCustom)) : undefined);
-              setSending(picked);
+              if (asyncOn && asyncChoice.enabled && !stream && total <= ASYNC_MAX_SHARE_BYTES) setAsyncSending(picked);
+              else setSending(picked);
             }}
           >
             {t("pw.start")}
@@ -503,9 +520,10 @@ export default function HomeApp({ hash }: { hash: string }) {
     );
   }
 
-  const isHome = route === "home" && !receiving && !sending && picked.length === 0;
-  const screenService = serviceForScreen(route, { receiving, stream: receiving ? rxStream : stream, via: route === "drop-owner" ? via : null });
-  const screenKey = isHome ? "home" : `${route}:${receiving}:${!!sending}:${picked.length > 0}`;
+  const asyncRoute = asyncOn && (isAsyncHash(hash) || isAsyncManageHash(hash) || !!asyncSending);
+  const isHome = route === "home" && !receiving && !sending && !asyncRoute && picked.length === 0;
+  const screenService = serviceForScreen(route, { receiving: receiving || (asyncOn && isAsyncHash(hash)), stream: receiving ? rxStream : stream, via: route === "drop-owner" ? via : null });
+  const screenKey = isHome ? "home" : `${route}:${receiving}:${!!sending}:${asyncRoute}:${picked.length > 0}`;
   // A new screen starts at the top, so its header (icon + title) is visible
   // even when the card's button was tapped far down the home page (mobile).
   useEffect(() => {
