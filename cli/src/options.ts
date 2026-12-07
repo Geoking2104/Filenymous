@@ -10,10 +10,40 @@ export function parseDuration(text: string): number {
   return Math.round(ms);
 }
 
-export type ShareEvent = "share.created" | "download.completed" | "share.expired" | "share.failed";
+export type ShareEvent =
+  | "share.created"
+  | "download.completed"
+  | "share.expired"
+  | "share.failed"
+  /** Phase 1 (opt-in with --webhook-events): a recipient started (or resumed) a download. */
+  | "download.started"
+  /** A download was interrupted (the share stays online). */
+  | "download.failed"
+  /** The recipient's signed receipt arrived and verified against the link. */
+  | "receipt.verified";
+
+/** Sent by default (unchanged since 0.x): existing integrations see no new event. */
+export const LEGACY_EVENTS: ShareEvent[] = ["share.created", "download.completed", "share.expired", "share.failed"];
+export const ALL_EVENTS: ShareEvent[] = [...LEGACY_EVENTS, "download.started", "download.failed", "receipt.verified"];
+
+/** `--webhook-events`: "all", or a comma list of event names (default: legacy set). */
+export function parseEventList(v: string | undefined): Set<ShareEvent> {
+  if (!v) return new Set(LEGACY_EVENTS);
+  if (v.trim() === "all") return new Set(ALL_EVENTS);
+  const out = new Set<ShareEvent>();
+  for (const name of v.split(",").map((x) => x.trim()).filter(Boolean)) {
+    if (!(ALL_EVENTS as string[]).includes(name)) throw new Error(`--webhook-events: unknown event "${name}" (known: ${ALL_EVENTS.join(", ")}, or "all")`);
+    out.add(name as ShareEvent);
+  }
+  return out;
+}
 
 export interface WebhookPayload {
   event: ShareEvent;
+  /** Monotonic per process, to order deliveries. */
+  seq?: number;
+  /** Event time (ISO 8601, UTC). */
+  at?: string;
   link?: string;
   code?: string;
   file: string;
@@ -23,6 +53,10 @@ export interface WebhookPayload {
   maxDownloads: number;
   protected: boolean;
   error?: string;
+  /** download.started: bytes already delivered when a download resumed. */
+  resumedFrom?: number;
+  /** receipt.verified: the signed receipt (no file name, no IP). */
+  receipt?: unknown;
 }
 
 /**

@@ -395,3 +395,16 @@
 .fy-copy-warning { color: var(--fy-warn-text); margin: -.2rem 0 .6rem; }
 .fy-preview-safe { display: inline-block; font-size: .8rem; font-weight: 600; color: var(--fy-success); border: 1px solid currentColor; border-radius: 999px; padding: .15rem .65rem; margin: .2rem 0 .6rem; }
 .fy-sensitive p { margin: .25rem 0 0; }
+
+/* FR-02.4 signed receipt + FR-02.1 resume notes */
+.fy-receipt { text-align: left; border: 1px solid var(--fy-border-strong); border-radius: 12px; padding: .7rem .9rem; margin: .7rem 0; background: var(--fy-surface); }
+.fy-receipt-head { display: flex; gap: .6rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.fy-receipt-sub { font-size: .82rem; opacity: .85; margin: .3rem 0; }
+.fy-receipt-files { list-style: none; padding: 0; margin: .3rem 0; font-size: .78rem; }
+.fy-receipt-files code { font-size: .78rem; }
+.fy-receipt-disclaimer { font-size: .74rem; opacity: .75; margin: .4rem 0 0; }
+.fy-receipt-ok { color: var(--fy-success); font-weight: 600; font-size: .82rem; }
+.fy-receipt-bad { color: var(--fy-danger, #c0392b); font-weight: 600; font-size: .82rem; }
+.fy-receipt-verify { text-align: left; font-size: .85rem; margin: .5rem 0; }
+.fy-receipt-verify summary { cursor: pointer; }
+.fy-legacy-note, .fy-resume-note { font-size: .8rem; opacity: .85; margin: .3rem 0; }

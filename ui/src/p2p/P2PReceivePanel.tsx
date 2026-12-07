@@ -13,6 +13,8 @@ import ExpiryCountdown from "./ExpiryCountdown";
 import { canPlayInBrowser, mediaKind } from "./media";
 import { streamingAvailable, type StreamReader } from "./stream";
 import Fingerprint from "../components/Fingerprint";
+import ReceiptCard from "../components/ReceiptCard";
+import { etaSeconds, formatEta } from "../protocol/resume";
 
 /** How long we wait for a sender before explaining what may be wrong (the session keeps waiting). */
 export const NO_SENDER_HINT_MS = 25_000;
@@ -48,7 +50,7 @@ interface Props {
 
 /** Recipient landing for `#p2p:CODE/SECRET`: connects automatically. */
 export default function P2PReceivePanel({ hash, onStreamable, noSenderHintMs }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [state, setState] = useState<ReceiverState>({ status: "connecting", files: [], receivedBytes: 0, totalBytes: 0, speed: 0 });
   const receiverRef = useRef<P2PReceiver | null>(null);
   const [reader, setReader] = useState<StreamReader | null>(null);
@@ -86,7 +88,7 @@ export default function P2PReceivePanel({ hash, onStreamable, noSenderHintMs }: 
   }, [state.streamable, onStreamable]);
 
   // Leaving mid-download (or mid-stream) loses it: same guard as every service.
-  useLeaveGuard(state.status === "receiving" || state.status === "streaming");
+  useLeaveGuard(state.status === "receiving" || state.status === "resuming" || state.status === "streaming");
 
   if (!parsed) return <div className="v3-warn">{t("p2p.invalidLink")}</div>;
   if (!p2pSupported()) return <div className="v3-warn">{t("p2p.unsupported")}</div>;
@@ -129,6 +131,8 @@ export default function P2PReceivePanel({ hash, onStreamable, noSenderHintMs }: 
         return t("p2p.recvReady");
       case "receiving":
         return t("p2p.receiving", { pct });
+      case "resuming":
+        return t("resume.resuming", { pct });
       case "complete":
         return t("p2p.recvComplete");
       case "streaming":
@@ -143,6 +147,8 @@ export default function P2PReceivePanel({ hash, onStreamable, noSenderHintMs }: 
         if (state.error === "too-many-attempts") return t("pw.tooMany");
         if (state.error === "unsupported-protocol") return t("pw.unsupportedProtocol");
         if (state.error === "decrypt-error" || state.error === "integrity-error") return t("p2p.integrityError");
+        if (state.error === "chunk-failed") return t("resume.chunkFailed");
+        if (state.error === "connection-lost") return t("resume.lost");
         return t("p2p.errorSignal", { message: state.error ?? "" });
       default:
         return "";
@@ -184,14 +190,27 @@ export default function P2PReceivePanel({ hash, onStreamable, noSenderHintMs }: 
           </div>
         </div>
       )}
-      {(state.status === "receiving" || state.status === "complete") && (
+      {(state.status === "receiving" || state.status === "resuming" || state.status === "complete") && (
         <>
           <PigeonFlight pct={state.status === "complete" ? 100 : pct} self="to" from={state.peerDevice} to={describeDevice()} done={state.status === "complete"} />
           <p className="v3-muted" data-testid="p2p-recv-bytes" style={{ fontSize: ".8rem", margin: ".3rem 0" }}>
             {formatBytes(state.receivedBytes)} / {formatBytes(state.totalBytes)}
             {state.status === "receiving" && state.speed > 0 ? ` · ${formatBytes(state.speed)}/s` : ""}
+            {state.status === "receiving" && etaSeconds(state.receivedBytes, state.totalBytes, state.speed) !== null
+              ? ` · ${t("resume.eta", { eta: formatEta(etaSeconds(state.receivedBytes, state.totalBytes, state.speed), i18n.language) })}`
+              : ""}
           </p>
+          {!!state.resumes && state.status !== "resuming" && (
+            <p className="fy-resume-note" data-testid="p2p-resumed">{t("resume.resumed", { count: state.resumes })}</p>
+          )}
         </>
+      )}
+      {state.status === "complete" && state.fileHashes && (
+        <p className="fy-receipt-ok" data-testid="p2p-integrity-ok">{t("resume.integrityOk")}</p>
+      )}
+      {state.status === "complete" && <ReceiptCard receipt={state.receipt} role="receiver" />}
+      {state.legacy && (state.status === "ready" || state.status === "receiving") && (
+        <p className="fy-legacy-note" data-testid="p2p-legacy">{t("resume.legacy")}</p>
       )}
       {state.status === "password" && (
         <form

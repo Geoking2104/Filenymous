@@ -2164,5 +2164,53 @@
       "badge": "Aperçu sans risque : le secret reste intact",
       "detail": "Les aperçus de liens (messageries, robots) ne consomment pas le secret : il n’est lu qu’après un clic sur « Afficher le secret »."
     }
+  },
+  "resume": {
+    "resuming": "Connexion perdue à {{pct}} % : reconnexion pour reprendre là où le transfert s’est arrêté…",
+    "resumed_one": "Transfert repris après {{count}} coupure, sans rien renvoyer depuis le début.",
+    "resumed_other": "Transfert repris après {{count}} coupures, sans rien renvoyer depuis le début.",
+    "senderResumed": "Reprise du transfert : {{done}} déjà reçus par le destinataire.",
+    "eta": "reste ~{{eta}}",
+    "lost": "La connexion avec l’expéditeur a été perdue et n’a pas pu être rétablie. Relancez le téléchargement.",
+    "chunkFailed": "Un morceau du fichier est arrivé corrompu plusieurs fois : transfert arrêté par sécurité.",
+    "integrityOk": "✓ Intégrité vérifiée : chaque fichier reçu est identique, octet pour octet, à celui de l’expéditeur.",
+    "legacy": "Lien d’une ancienne version : pas de reprise après coupure ni de preuve de transfert (le chiffrement est le même)."
+  },
+  "receipt": {
+    "title": "Preuve de transfert",
+    "pdfTitle": "Filenymous — Preuve de transfert",
+    "receiverHint": "Reçu signé avec la clé du lien : il atteste quels fichiers (par leur empreinte) ont été reçus et quand. Il ne contient aucun nom de fichier ni adresse IP.",
+    "senderHint": "Le destinataire a envoyé ce reçu signé : il atteste quels fichiers (par leur empreinte) il a reçus et quand.",
+    "verified": "✓ Reçu vérifié",
+    "notVerified": "Reçu invalide ou non vérifiable",
+    "json": "Télécharger (JSON)",
+    "pdf": "Télécharger (PDF)",
+    "disclaimer": "Limite : ce reçu est signé avec une clé dérivée du lien. Toute personne qui détient le lien, y compris l’expéditeur, peut en produire un. Il prouve la cohérence entre les deux parties, pas une attestation opposable par un tiers.",
+    "files": "Fichiers (taille et empreinte d’intégrité)",
+    "verifyHow": "Vérification : sur la page d’envoi de ce partage (« Vérifier un reçu »), ou en ligne de commande : filenymous receipt verify recu.json --link <lien> [--file <fichier>]. Les empreintes se recalculent avec : filenymous hash <fichier>.",
+    "yes": "oui",
+    "no": "non",
+    "fields": {
+      "shareIdHash": "Identifiant du partage (empreinte SHA-256)",
+      "totalSize": "Taille totale",
+      "startedAt": "Début du téléchargement (UTC)",
+      "downloadedAt": "Fin du téléchargement (UTC)",
+      "downloaderEphemeralId": "Identifiant éphémère du destinataire",
+      "passwordProtected": "Protégé par mot de passe",
+      "expires": "Expiration du lien (UTC)",
+      "resumed": "Reprises après coupure",
+      "integrity": "Méthode d’intégrité",
+      "alg": "Signature",
+      "signature": "Signature (HMAC-SHA256)"
+    },
+    "verifyTitle": "Vérifier un reçu",
+    "verifyHint": "Choisissez un reçu JSON : il est vérifié dans ce navigateur avec la clé de ce partage. Rien n’est envoyé.",
+    "checkOk": "✓ Reçu authentique pour ce partage.",
+    "check": {
+      "malformed": "Ce fichier n’est pas un reçu Filenymous valide.",
+      "other-share": "Ce reçu concerne un autre partage.",
+      "bad-signature": "Signature invalide : le reçu a été modifié.",
+      "file-mismatch": "Les fichiers ne correspondent pas au reçu."
+    }
   }
 }

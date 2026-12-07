@@ -4,7 +4,13 @@ import { resolve } from "node:path";
 import { installBrowserShims } from "./env";
 import { openFileSource, type FileLike } from "./fileSource";
 import { FsSink } from "./fsSink";
-import { DEFAULT_APP_URL, DEFAULT_SIGNAL_URL, formatBytes, parseDuration, webhookPayload, type ShareEvent, type WebhookPayload } from "./options";
+import { DEFAULT_APP_URL, DEFAULT_SIGNAL_URL, formatBytes, parseDuration, parseEventList, webhookPayload, type ShareEvent, type WebhookPayload } from "./options";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { hashFile } from "../../ui/src/protocol/integrity";
+import { verifyReceipt } from "../../ui/src/protocol/receipt";
+import { signWebhook } from "../../ui/src/protocol/webhook";
 import { buildShareLink, parseShareInput } from "../../ui/src/p2p/protocol";
 import { P2PReceiver, P2PSender, type ReceiverState, type SenderState } from "../../ui/src/p2p/session";
 import { WallAgent, runJsonl, runMcp, startHttpBridge } from "./wall";
@@ -18,6 +24,9 @@ const HELP = `filenymous ${__VERSION__} — end-to-end encrypted P2P file sharin
 Usage:
   filenymous upload <file...> [options]     share files; stays online until done
   filenymous receive <link|code> [options]  download a share into a directory
+  filenymous hash <file...>                 integrity hash (sha256-chain-v1), as in receipts
+  filenymous receipt verify <receipt.json> --link <link> [--file <f>…]
+                                            check a signed transfer receipt
   filenymous wall join <link> [options]     join a Sharewall as an AI agent (JSON Lines)
   filenymous wall create [options]          host a new Sharewall from this process
   filenymous wall mcp <link> | --create     MCP server (stdio) for AI agents
@@ -31,6 +40,12 @@ upload options:
   --password <pw>         require a password (prefer env FILENYMOUS_PASSWORD)
   --webhook <url>         POST JSON events (share.created, download.completed, share.expired)
   --webhook-no-link       omit link and code from webhook payloads
+  --webhook-secret <s>    sign webhooks: X-Filenymous-Signature: t=<unix>,v1=<hex HMAC-SHA256
+                          of "<t>.<body>"> (prefer env FILENYMOUS_WEBHOOK_SECRET)
+  --webhook-events <list> "all" or a comma list; default: share.created,download.completed,
+                          share.expired,share.failed (new: download.started,
+                          download.failed, receipt.verified)
+  --receipts <dir>        save each recipient's signed receipt (JSON) in <dir>
   --expires <iso-date>    bind an expiry into the link (e.g. 2026-10-20T18:00:00Z);
                           recipients see a countdown, nobody can connect after it
   --stream                let web recipients play audio/video while it downloads
@@ -42,7 +57,10 @@ receive options:
   -o, --output <dir>      destination directory (default .)
   --password <pw>         password for protected shares (or env FILENYMOUS_PASSWORD)
   --timeout <dur>         give up if nothing completes in time (default 30m)
+  --receipt <file>        save the signed transfer receipt (JSON) to <file>
   --json                  machine-readable JSON lines on stdout
+  (an interrupted download resumes automatically for up to 60 s when the sender
+   runs a recent version; every file is checked against the sender's hash)
 
 wall options (agents show an "AI" badge; it is self-declared):
   --name <name>           display name (default "Agent <pseudonym>")
@@ -89,6 +107,12 @@ const { values: o, positionals } = parseArgs({
     password: { type: "string" },
     webhook: { type: "string" },
     "webhook-no-link": { type: "boolean" },
+    "webhook-secret": { type: "string" },
+    "webhook-events": { type: "string" },
+    receipts: { type: "string" },
+    receipt: { type: "string" },
+    link: { type: "string" },
+    file: { type: "string", multiple: true },
     "allow-empty": { type: "boolean" },
     stream: { type: "boolean" },
     expires: { type: "string" },
@@ -135,11 +159,19 @@ function progress(label: string, done: number, total: number) {
 }
 const endProgress = () => process.stderr.isTTY && !o.quiet && lastProgress && process.stderr.write("\n");
 
-async function postWebhook(url: string, payload: WebhookPayload) {
+async function postWebhook(url: string, payload: WebhookPayload, secret?: string) {
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 5000);
-    const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "user-agent": `filenymous-cli/${__VERSION__}` }, body: JSON.stringify(payload), signal: ctrl.signal });
+    const body = JSON.stringify(payload);
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      "user-agent": `filenymous-cli/${__VERSION__}`,
+      "x-filenymous-event": payload.event,
+      "x-filenymous-delivery": randomUUID(),
+    };
+    if (secret) headers["x-filenymous-signature"] = await signWebhook(secret, body);
+    const res = await fetch(url, { method: "POST", headers, body, signal: ctrl.signal });
     clearTimeout(t);
     if (!res.ok) err(`warning: webhook answered HTTP ${res.status}`);
   } catch (e) {
@@ -160,6 +192,13 @@ async function upload(paths: string[]): Promise<number> {
   const maxDownloads = Number(o["max-downloads"] ?? 1);
   if (!Number.isInteger(maxDownloads) || maxDownloads < 1) throw new Error("--max-downloads must be a positive integer");
   const password = o.password ?? process.env.FILENYMOUS_PASSWORD ?? undefined;
+  const webhookSecret = o["webhook-secret"] ?? process.env.FILENYMOUS_WEBHOOK_SECRET ?? undefined;
+  const enabledEvents = parseEventList(o["webhook-events"]);
+  const receiptsDir = o.receipts ? resolve(o.receipts) : undefined;
+  if (receiptsDir) mkdirSync(receiptsDir, { recursive: true });
+  let seq = 0;
+  let wasTransferring = false;
+  let lastReceipt: unknown;
   const files: FileLike[] = [];
   for (const p of paths) files.push(await openFileSource(resolve(p)));
   const total = files.reduce((n, f) => n + f.size, 0);
@@ -167,9 +206,21 @@ async function upload(paths: string[]): Promise<number> {
   const expiresAt = new Date(expires ? expires * 1000 : Date.now() + ttlMs).toISOString();
 
   let downloads = 0;
+  let lastFailed: unknown;
   let finish: (code: number) => void = () => undefined;
   const done = new Promise<number>((r) => (finish = r));
   const sender = new P2PSender(files as unknown as File[], (s: SenderState) => {
+    if (s.status === "transferring" && !wasTransferring) void event("download.started", undefined, s.resumedFrom ? { resumedFrom: s.resumedFrom } : {});
+    wasTransferring = s.status === "transferring";
+    if (s.receipt && s.receiptVerified && s.receipt !== lastReceipt) {
+      lastReceipt = s.receipt;
+      if (receiptsDir) {
+        const p = join(receiptsDir, `receipt-${s.receipt.downloadedAt.replace(/[:.]/g, "-")}-${s.receipt.downloaderEphemeralId}.json`);
+        writeFileSync(p, `${JSON.stringify(s.receipt, null, 2)}\n`);
+        if (!o.quiet) err(`receipt saved: ${p}`);
+      }
+      void event("receipt.verified", undefined, { receipt: s.receipt });
+    }
     if (s.status === "transferring") progress("sending", s.confirmedBytes, s.totalBytes);
     if (s.downloads > downloads) {
       downloads = s.downloads;
@@ -180,18 +231,37 @@ async function upload(paths: string[]): Promise<number> {
     } else if (s.status === "failed" && s.error === "too-many-attempts") {
       err("✗ too many wrong passwords: share locked");
       void event("share.failed", s.error).then(() => finish(1));
-    } else if (s.status === "failed" && s.error && !o.quiet) {
-      endProgress();
-      lastProgress = 0;
-      err(`… transfer interrupted (${s.error}); still waiting for a recipient`);
+    } else if (s.status === "failed" && s.error && s.log[0] && s.log[0] !== lastFailed) {
+      lastFailed = s.log[0];
+      void event("download.failed", s.error);
+      if (!o.quiet) {
+        endProgress();
+        lastProgress = 0;
+        err(`… transfer interrupted (${s.error}); still waiting for a recipient (it can resume)`);
+      }
     }
   }, { password, stream: !!o.stream, expires });
   const link = buildShareLink(o["app-url"] ?? process.env.FILENYMOUS_APP_URL ?? DEFAULT_APP_URL, sender.code, sender.secret, expires);
 
-  async function event(name: ShareEvent, error?: string) {
-    const payload: WebhookPayload = { event: name, link, code: sender.code, file: fileLabel, size: total, expiresAt, downloads, maxDownloads, protected: !!password, ...(error ? { error } : {}) };
+  async function event(name: ShareEvent, error?: string, extra: Partial<WebhookPayload> = {}) {
+    if (!enabledEvents.has(name)) return;
+    const payload: WebhookPayload = {
+      event: name,
+      seq: ++seq,
+      at: new Date().toISOString(),
+      link,
+      code: sender.code,
+      file: fileLabel,
+      size: total,
+      expiresAt,
+      downloads,
+      maxDownloads,
+      protected: !!password,
+      ...(error ? { error } : {}),
+      ...extra,
+    };
     emit(payload as unknown as Record<string, unknown>);
-    if (o.webhook) await postWebhook(o.webhook, webhookPayload(payload, !!o["webhook-no-link"]));
+    if (o.webhook) await postWebhook(o.webhook, webhookPayload(payload, !!o["webhook-no-link"]), webhookSecret);
   }
 
   await sender.start();
@@ -262,8 +332,20 @@ async function receive(input: string | undefined): Promise<number> {
       case "receiving":
         progress("receiving", s.receivedBytes, s.totalBytes);
         break;
+      case "resuming":
+        if (!o.quiet) { endProgress(); lastProgress = 0; err("… connection lost, reconnecting to resume"); }
+        emit({ event: "download.resuming", bytes: s.receivedBytes });
+        break;
       case "complete":
         endProgress();
+        if (s.legacy && !o.quiet) err("note: old sender version (no resume, no whole-file hash, no receipt)");
+        if (s.receipt) {
+          if (o.receipt) {
+            writeFileSync(resolve(o.receipt), `${JSON.stringify(s.receipt, null, 2)}\n`);
+            if (!o.quiet) err(`receipt saved: ${resolve(o.receipt)}`);
+          }
+          emit({ event: "receipt", receipt: s.receipt });
+        }
         for (const p of sink.written) o.json ? emit({ event: "file.received", path: p }) : process.stdout.write(`${p}\n`);
         emit({ event: "download.completed", files: sink.written, size: s.totalBytes });
         // Let the completion ack reach the sender before closing (same delay as the web app).
@@ -284,6 +366,47 @@ async function receive(input: string | undefined): Promise<number> {
   clearTimeout(timer);
   receiver.close();
   return code;
+}
+
+async function hashCmd(paths: string[]): Promise<number> {
+  if (!paths.length) throw new Error("hash: missing file");
+  for (const p of paths) {
+    const f = await openFileSource(resolve(p));
+    try {
+      const h = await hashFile(f);
+      o.json ? emit({ file: p, size: f.size, alg: "sha256-chain-v1", hash: h }) : process.stdout.write(`${h}  ${p}\n`);
+    } finally {
+      await f.close();
+    }
+  }
+  return 0;
+}
+
+async function receiptCmd(rest: string[]): Promise<number> {
+  const [sub, file] = rest;
+  if (sub !== "verify" || !file) throw new Error("receipt: use `receipt verify <receipt.json> --link <link> [--file <f>…]`");
+  const parsed = parseShareInput(o.link ?? "");
+  if (!parsed?.secret) throw new Error("receipt verify: --link must be the full share link (with its #secret)");
+  let receipt: unknown;
+  try {
+    receipt = JSON.parse(readFileSync(resolve(file), "utf8"));
+  } catch {
+    receipt = null;
+  }
+  let hashes: string[] | undefined;
+  if (o.file?.length) {
+    hashes = [];
+    for (const p of o.file) {
+      const f = await openFileSource(resolve(p));
+      try { hashes.push(await hashFile(f)); } finally { await f.close(); }
+    }
+  }
+  const res = await verifyReceipt(receipt, parsed.code, parsed.secret, parsed.expires, hashes);
+  if (o.json) emit({ event: "receipt.check", ...res });
+  else if (res.ok) process.stdout.write(`✓ valid receipt for this share${hashes ? " and these files" : ""}\n`);
+  else err(`✗ ${res.reason}`);
+  if (!o.quiet) err("note: an HMAC receipt proves consistency between holders of the link, not a third-party attestation");
+  return res.ok ? 0 : 1;
 }
 
 async function wall(rest: string[]): Promise<number> {
@@ -348,6 +471,8 @@ async function main(): Promise<number> {
   installBrowserShims(o.signal ?? process.env.FILENYMOUS_SIGNAL_URL ?? DEFAULT_SIGNAL_URL);
   if (cmd === "upload" || cmd === "send") return upload(rest);
   if (cmd === "receive" || cmd === "get") return receive(rest[0]);
+  if (cmd === "hash") return hashCmd(rest);
+  if (cmd === "receipt") return receiptCmd(rest);
   if (cmd === "wall") return wall(rest);
   err(`unknown command: ${cmd}\n`);
   process.stdout.write(HELP);

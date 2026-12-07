@@ -2,8 +2,8 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { randomBytes, createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes, createHash, createHmac } from "node:crypto";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { firstJson, runCli, startRelay } from "./helpers.mjs";
@@ -97,4 +97,71 @@ test("--expires: bound into the link; edited expiry fails; expired link refused"
   const late = await runCli(["receive", link, "-o", join(dir, "e2"), ...common()]).done;
   assert.equal(late.code, 1);
   assert.match(late.stderr, /expired/);
+});
+
+test("phase 1: signed webhooks (all events), receipts on both sides, hash + receipt verify", { timeout: 90_000 }, async () => {
+  const hooks = [];
+  const srv = createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => (body += d));
+    req.on("end", () => { hooks.push({ body, headers: req.headers }); res.end("ok"); });
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const hook = `http://127.0.0.1:${srv.address().port}/hook`;
+  const data = randomBytes(300_000 + 3);
+  const file = join(dir, "phase1.bin");
+  writeFileSync(file, data);
+  const receipts = join(dir, "receipts");
+  const created = firstJson((o) => o.event === "share.created");
+  const up = runCli(["upload", file, "--ttl", "60s", "--json", "--webhook", hook, "--webhook-events", "all", "--receipts", receipts, ...common()], {
+    env: { FILENYMOUS_WEBHOOK_SECRET: "whsec_test" },
+    onLine: created.onLine,
+  });
+  const { link } = await created.promise;
+  const rFile = join(dir, "r-receipt.json");
+  const r = await runCli(["receive", link, "-o", join(dir, "p1"), "--receipt", rFile, "--json", ...common()]).done;
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(sha(readFileSync(join(dir, "p1/phase1.bin"))), sha(data));
+  assert.ok(r.stdout.split("\n").some((l) => l.includes('"event":"receipt"')));
+  const u = await up.done;
+  assert.equal(u.code, 0, u.stderr);
+  srv.close();
+
+  // Deliveries are concurrent: order by seq (the receipt may verify just after the ack).
+  hooks.sort((a, b) => JSON.parse(a.body).seq - JSON.parse(b.body).seq);
+  const events = hooks.map((h) => JSON.parse(h.body).event).filter((e) => e !== "download.failed");
+  assert.deepEqual(events.slice(0, 2), ["share.created", "download.started"]);
+  assert.deepEqual(events.slice(2).sort(), ["download.completed", "receipt.verified"]);
+  for (const h of hooks) {
+    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(h.headers["x-filenymous-signature"]);
+    assert.ok(m, "signature header");
+    assert.equal(m[2], createHmac("sha256", "whsec_test").update(`${m[1]}.${h.body}`).digest("hex"));
+    assert.equal(h.headers["x-filenymous-event"], JSON.parse(h.body).event);
+    assert.match(h.headers["x-filenymous-delivery"], /^[0-9a-f-]{36}$/);
+  }
+  const seqs = hooks.map((h) => JSON.parse(h.body).seq);
+  assert.equal(new Set(seqs).size, seqs.length);
+
+  // Receipt: the receiver's file and the sender's copy are the same signed object.
+  const receipt = JSON.parse(readFileSync(rFile, "utf8"));
+  assert.equal(receipt.type, "filenymous-receipt");
+  assert.equal(JSON.stringify(receipt).includes("phase1.bin"), false);
+  const saved = readdirSync(receipts);
+  assert.equal(saved.length, 1);
+  assert.deepEqual(JSON.parse(readFileSync(join(receipts, saved[0]), "utf8")), receipt);
+
+  // `hash` matches the receipt; `receipt verify` accepts it with the link and the file, rejects tampering.
+  const h = await runCli(["hash", file]).done;
+  assert.equal(h.code, 0, h.stderr);
+  assert.equal(h.stdout.split(" ")[0], receipt.files[0].hash);
+  const ok = await runCli(["receipt", "verify", rFile, "--link", link, "--file", file]).done;
+  assert.equal(ok.code, 0, ok.stderr);
+  const bad = join(dir, "bad-receipt.json");
+  writeFileSync(bad, JSON.stringify({ ...receipt, resumed: 3 }));
+  const ko = await runCli(["receipt", "verify", bad, "--link", link]).done;
+  assert.equal(ko.code, 1);
+  assert.match(ko.stderr, /bad-signature/);
+  const other = await runCli(["receipt", "verify", rFile, "--link", link, "--file", join(dir, "app.zip")]).done;
+  assert.equal(other.code, 1);
+  assert.match(other.stderr, /file-mismatch/);
 });

@@ -36,3 +36,10 @@ test("formatBytes", () => {
   assert.equal(opts.formatBytes(512), "512 B");
   assert.equal(opts.formatBytes(3 * 1024 * 1024), "3.0 MB");
 });
+
+test("webhook events: legacy set by default, opt-in for new ones", () => {
+  assert.deepEqual([...opts.parseEventList(undefined)], ["share.created", "download.completed", "share.expired", "share.failed"]);
+  assert.equal(opts.parseEventList("all").has("receipt.verified"), true);
+  assert.deepEqual([...opts.parseEventList("download.started, receipt.verified")], ["download.started", "receipt.verified"]);
+  assert.throws(() => opts.parseEventList("upload.exploded"));
+});
