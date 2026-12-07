@@ -29,6 +29,40 @@ import { SignalClient, iceCandidateInit, type SignalPayload } from "./signal";
 import type { FileSink } from "./sink";
 import { StreamReader } from "./stream";
 import { shareFingerprint, type ShareFingerprint } from "../protocol/fingerprint";
+import { ChainHasher, hashPrefix } from "../protocol/integrity";
+import {
+  MAX_CHUNK_RETRIES,
+  MAX_RESUMES,
+  P2P_FEATURES,
+  RESUME_WINDOW_MS,
+  parseFeatures,
+  resumeOffset,
+  sameFiles,
+  type P2PFeature,
+  type ResumePoint,
+} from "../protocol/resume";
+import { newEphemeralId, signReceipt, verifyReceipt, type TransferReceipt } from "../protocol/receipt";
+
+type TestHooks = {
+  /** e2e: corrupt the sealed frame of (file, chunk), `times` times (retry path). */
+  __FILENYMOUS_TEST_CORRUPT_CHUNK__?: { file: number; chunk: number; times?: number };
+  /** e2e: slow the sequential download down (resume path). */
+  __FILENYMOUS_TEST_SEND_DELAY_MS__?: number;
+  /** e2e: behave like a pre-Phase-1 sender (no features, no file hash). */
+  __FILENYMOUS_TEST_LEGACY_SENDER__?: boolean;
+};
+const testHooks = () => globalThis as unknown as TestHooks;
+
+function maybeCorrupt(frame: ArrayBuffer, file: number, chunk: number): ArrayBuffer {
+  const hook = testHooks().__FILENYMOUS_TEST_CORRUPT_CHUNK__;
+  if (!hook || hook.file !== file || hook.chunk !== chunk) return frame;
+  const left = (hook.times ?? 1) - 1;
+  if (left <= 0) delete testHooks().__FILENYMOUS_TEST_CORRUPT_CHUNK__;
+  else hook.times = left;
+  const bytes = new Uint8Array(frame.slice(0));
+  bytes[bytes.length - 1]! ^= 0xff;
+  return bytes.buffer;
+}
 
 const HIGH_WATER = 4 * 1024 * 1024;
 export const LOW_WATER = 1 * 1024 * 1024;
@@ -87,6 +121,11 @@ export interface SenderState {
   peerDevice?: string;
   /** Expiry (Unix seconds), bound into the link and the file key. */
   expires?: number;
+  /** FR-02.1: the current download resumed at this many bytes. */
+  resumedFrom?: number;
+  /** FR-02.4: signed receipt of the last completed download, and whether it verified. */
+  receipt?: TransferReceipt;
+  receiptVerified?: boolean;
   error?: string;
 }
 
@@ -99,7 +138,9 @@ export type ReceiverStatus =
   | "receiving"
   | "complete"
   | "error"
-  | "streaming";
+  | "streaming"
+  /** FR-02.1: connection lost mid-download, reconnecting to resume. */
+  | "resuming";
 
 export interface ReceiverState {
   status: ReceiverStatus;
@@ -121,6 +162,16 @@ export interface ReceiverState {
   expires?: number;
   /** FR-05.1: fingerprint of the share (code + secret), to compare with the sender. */
   fingerprint?: ShareFingerprint;
+  /** The sender supports resume + whole-file integrity (new protocol features). */
+  resumable?: boolean;
+  /** Old sender (no `features`): no resume, no integrity hash, no receipt. */
+  legacy?: boolean;
+  /** Reconnections during this download. */
+  resumes?: number;
+  /** Per-file sha256-chain-v1 hashes, once verified against the sender's. */
+  fileHashes?: string[];
+  /** FR-02.4: signed receipt built at completion. */
+  receipt?: TransferReceipt;
   error?: string;
 }
 
@@ -184,6 +235,9 @@ interface Attempt {
   nonce: string;
   startedAt: number;
   lastConfirm: { at: number; bytes: number };
+  /** Sequential stream generation: a retry bumps it and stops the old loop. */
+  gen: number;
+  retries: number;
 }
 
 /**
@@ -214,6 +268,10 @@ export class P2PSender {
   private fileKey?: Promise<CryptoKey>;
   readonly expires?: number;
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Per-file integrity hashes (deterministic, kept across attempts). */
+  private fileHashes: Array<string | undefined> = [];
+  /** A receiver (re)joined while the old channel still looked alive. */
+  private rejoinPending = false;
 
   constructor(
     private readonly files: File[],
@@ -249,7 +307,10 @@ export class P2PSender {
       "sender",
       {
         onSignal: (p) => void this.onSignal(p),
-        onPeerJoined: () => void this.offer(),
+        onPeerJoined: () => {
+          if (this.attempt?.open && !this.attempt.finished) this.rejoinPending = true;
+          void this.offer();
+        },
         onPeerLeft: () => {
           // Receiver left before the DataChannel opened: drop the half-open attempt.
           if (this.attempt && !this.attempt.open) this.dropAttempt(this.idleStatus());
@@ -361,6 +422,11 @@ export class P2PSender {
     if (a.started && !a.finished) this.record(a, "failed", reason);
     this.dropAttempt(this.idleStatus());
     if (!a.started) this.update({ error: reason });
+    // The receiver came back (resume) while this channel was dying: offer now.
+    if (this.rejoinPending && !this.stopped) {
+      this.rejoinPending = false;
+      void this.offer();
+    }
   }
 
   private async offer() {
@@ -386,8 +452,11 @@ export class P2PSender {
       finished: false,
       startedAt: 0,
       lastConfirm: { at: 0, bytes: 0 },
+      gen: 0,
+      retries: 0,
     };
     this.attempt = a;
+    this.rejoinPending = false;
     pc.onicecandidate = (ev) => {
       if (ev.candidate && this.attempt === a) this.signal.send({ kind: "ice", candidate: iceCandidateInit(ev.candidate) });
     };
@@ -447,7 +516,13 @@ export class P2PSender {
             this.fail(a, "auth-required");
             break;
           }
-          void this.stream(a);
+          void this.stream(a, msg.from);
+          break;
+        case "retry":
+          this.retry(a, { file: msg.file, chunk: msg.chunk });
+          break;
+        case "receipt":
+          void this.acceptReceipt(msg.receipt);
           break;
         case "auth":
           void this.checkAuth(a, msg.proof);
@@ -554,6 +629,7 @@ export class P2PSender {
       device: describeDevice(),
       ...(this.pwKeys ? { protected: true } : {}),
       ...(this.streamable ? { streamable: true } : {}),
+      ...(testHooks().__FILENYMOUS_TEST_LEGACY_SENDER__ ? {} : { features: [...P2P_FEATURES] }),
     });
     if (this.attempt === a) this.update({ status: "connected", error: undefined });
   }
@@ -601,49 +677,108 @@ export class P2PSender {
     }
   }
 
-  private async stream(a: Attempt) {
+  private async stream(a: Attempt, from?: ResumePoint) {
     if (a.started) return;
+    let offset = 0;
+    if (from) {
+      const off = resumeOffset(this.files.map((f) => f.size), from, P2P_CHUNK_SIZE);
+      if (off === null) {
+        sendJson(a.channel, { type: "cancel", reason: "integrity-error" });
+        this.fail(a, "integrity-error");
+        return;
+      }
+      offset = off;
+    }
     a.started = true;
     a.startedAt = Date.now();
-    a.lastConfirm = { at: a.startedAt, bytes: 0 };
-    const { channel } = a;
+    a.lastConfirm = { at: a.startedAt, bytes: offset };
+    const start = from ?? { file: 0, chunk: 0 };
     this.update({
       status: "transferring",
-      sentBytes: 0,
-      confirmedBytes: 0,
+      sentBytes: offset,
+      confirmedBytes: offset,
       speed: 0,
-      fileStates: this.files.map(() => "pending"),
+      fileStates: this.files.map((_, i) => (i < start.file ? "delivered" : "pending")),
+      resumedFrom: from ? offset : undefined,
+      receipt: undefined,
+      receiptVerified: undefined,
       error: undefined,
     });
+    await this.runStream(a, start, offset, ++a.gen);
+  }
+
+  /** resume-v1: the receiver could not decrypt a chunk; resend from there. */
+  private retry(a: Attempt, p: ResumePoint) {
+    if (!a.started || a.finished) return;
+    const off = resumeOffset(this.files.map((f) => f.size), p, P2P_CHUNK_SIZE);
+    if (off === null || ++a.retries > MAX_CHUNK_RETRIES * 4) {
+      sendJson(a.channel, { type: "cancel", reason: "chunk-failed" });
+      this.fail(a, "chunk-failed");
+      return;
+    }
+    this.update({ sentBytes: off });
+    void this.runStream(a, p, off, ++a.gen);
+  }
+
+  /**
+   * Sequential stream from (file, chunk). Computes the sha256-chain-v1 of each
+   * file while sending (re-hashing the already-sent prefix from the local file
+   * on resume) and sends it in `file-end`.
+   */
+  private async runStream(a: Attempt, start: ResumePoint, offset: number, gen: number) {
+    const { channel } = a;
+    const live = () => a.gen === gen && this.attempt === a;
     try {
       const key = await this.key();
-      let sent = 0;
+      const delay = Number(testHooks().__FILENYMOUS_TEST_SEND_DELAY_MS__) || 0;
+      let sent = offset;
       let lastUi = 0;
-      for (let i = 0; i < this.files.length; i++) {
+      for (let i = start.file; i < this.files.length; i++) {
         const file = this.files[i]!;
         const fs = [...this.state.fileStates];
         fs[i] = "sending";
         this.update({ fileStates: fs });
         const n = chunkCount(file.size);
-        for (let c = 0; c < n; c++) {
+        const first = i === start.file ? start.chunk : 0;
+        const hasher = new ChainHasher();
+        if (first > 0) await hashPrefix(hasher, file, first, P2P_CHUNK_SIZE);
+        for (let c = first; c < n; c++) {
           if (this.isExpired()) return this.expire();
-          if (this.attempt !== a || channel.readyState !== "open") throw new Error("connection-lost");
+          if (!live()) return;
+          if (channel.readyState !== "open") throw new Error("connection-lost");
           const slice = new Uint8Array(await file.slice(c * P2P_CHUNK_SIZE, (c + 1) * P2P_CHUNK_SIZE).arrayBuffer());
           await waitForDrain(channel);
-          channel.send(await sealChunk(key, i, c, slice));
+          if (delay) await new Promise((r) => setTimeout(r, delay));
+          const frame = maybeCorrupt(await sealChunk(key, i, c, slice), i, c);
+          if (!live()) return;
+          channel.send(frame);
+          await hasher.update(slice);
           sent += slice.byteLength;
           if (Date.now() - lastUi > 150 || sent === this.state.totalBytes) {
             lastUi = Date.now();
             this.update({ sentBytes: sent });
           }
         }
-        sendJson(channel, { type: "file-end", index: i, chunks: n });
+        const hash = await hasher.digest();
+        this.fileHashes[i] = hash;
+        if (!live()) return;
+        sendJson(channel, { type: "file-end", index: i, chunks: n, ...(testHooks().__FILENYMOUS_TEST_LEGACY_SENDER__ ? {} : { hash }) });
       }
+      if (!live()) return;
       sendJson(channel, { type: "done" });
       this.update({ sentBytes: sent });
     } catch (e) {
-      this.fail(a, String((e as Error).message || e));
+      if (a.gen === gen) this.fail(a, String((e as Error).message || e));
     }
+  }
+
+  /** receipt-v1: check the receiver's signed receipt against our link and our hashes. */
+  private async acceptReceipt(input: unknown) {
+    const hashes = this.fileHashes.length === this.files.length && this.fileHashes.every(Boolean) ? (this.fileHashes as string[]) : undefined;
+    const check = await verifyReceipt(input, this.code, this.secret, this.expires, hashes);
+    const r = input as TransferReceipt;
+    const sizesOk = check.ok && r.files.every((f, i) => f.size === this.files[i]?.size);
+    this.update({ receipt: check.ok ? r : undefined, receiptVerified: check.ok && sizesOk && !!hashes });
   }
 
   stop() {
@@ -683,6 +818,24 @@ export class P2PReceiver {
   private challenge: P2PAuthChallenge | null = null;
   private pwMix: Uint8Array | null = null;
   private streamReader: StreamReader | null = null;
+  /** Features the sender advertised in its manifest. */
+  private features = new Set<P2PFeature>();
+  /** Secret actually used (from the link, or unwrapped for typed codes). */
+  private resolvedSecret: string | null = null;
+  private manifestFiles: P2PFileInfo[] = [];
+  private manifestExpires: number | undefined;
+  /** Password keys kept in memory for the duration of the session (auto re-auth on resume). */
+  private pwKeys: PasswordKeys | null = null;
+  private hasher = new ChainHasher();
+  private fileHashes: string[] = [];
+  private downloadStartedAt = 0;
+  private resuming = false;
+  private resumes = 0;
+  private resumeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Waiting for the resent chunk after a "retry": stale frames are dropped. */
+  private resync = false;
+  private retryKey = "";
+  private retryCount = 0;
 
   constructor(
     private readonly code: string,
@@ -700,12 +853,12 @@ export class P2PReceiver {
         onSignal: (p) => void this.onSignal(p),
         onPeerLeft: () => {
           // Only meaningful before the direct channel exists.
-          if (!this.channel && this.state.status !== "complete" && this.state.status !== "error") {
+          if (!this.channel && !this.resuming && this.state.status !== "complete" && this.state.status !== "error") {
             this.update({ status: "waiting-sender" });
           }
         },
         onError: (error) => {
-          if (!this.channel) this.update({ status: "error", error });
+          if (!this.channel && !this.resuming) this.update({ status: "error", error });
         },
       },
       signalUrl,
@@ -720,6 +873,8 @@ export class P2PReceiver {
   private fail(error: string) {
     if (this.state.status === "complete" || this.state.status === "error") return;
     clearInterval(this.stallTimer);
+    clearTimeout(this.resumeTimer);
+    this.resuming = false;
     void this.sink?.abort();
     if (this.channel?.readyState === "open") {
       try { this.channel.send(JSON.stringify({ type: "cancel", reason: error })); } catch { /* ignore */ }
@@ -785,7 +940,7 @@ export class P2PReceiver {
       if (gen !== this.offerGen || this.closed) return;
       const pc = new RTCPeerConnection({ iceServers: servers });
       this.pc = pc;
-      this.update({ status: "negotiating", error: undefined });
+      if (!this.resuming) this.update({ status: "negotiating", error: undefined });
       clearTimeout(this.connectTimer);
       this.connectTimer = setTimeout(() => {
         if (this.pc === pc && this.state.status === "negotiating") this.update({ status: "error", error: "ice-timeout" });
@@ -794,7 +949,7 @@ export class P2PReceiver {
         if (ev.candidate && this.pc === pc) this.signal.send({ kind: "ice", candidate: iceCandidateInit(ev.candidate) });
       };
       pc.onconnectionstatechange = () => {
-        if (this.pc === pc && pc.connectionState === "failed") this.fail(this.channel ? "connection-lost" : "ice-failed");
+        if (this.pc === pc && pc.connectionState === "failed") this.onChannelLost(this.channel ? "connection-lost" : "ice-failed");
       };
       pc.ondatachannel = (ev) => this.attach(ev.channel);
       await pc.setRemoteDescription({ type: "offer", sdp: payload.sdp });
@@ -815,13 +970,100 @@ export class P2PReceiver {
     this.channel = channel;
     channel.binaryType = "arraybuffer";
     channel.onmessage = (ev) => {
+      if (this.channel !== channel) return;
       const data = ev.data as string | ArrayBuffer;
       this.lastData = Date.now();
-      this.queue = this.queue.then(() => this.handle(data)).catch((e) => this.fail(String((e as Error).message || e)));
+      // Frames still queued from a channel that died (resume) are dropped:
+      // the sender restarts from the last position we actually wrote.
+      this.queue = this.queue
+        .then(() => (this.channel === channel ? this.handle(data) : undefined))
+        .catch((e) => this.fail(String((e as Error).message || e)));
     };
     channel.onclose = () => {
-      if (["receiving", "ready", "password", "streaming"].includes(this.state.status)) this.fail("sender-disconnected");
+      if (this.channel === channel) this.onChannelLost("sender-disconnected");
     };
+  }
+
+  /** FR-02.1: the direct channel died. Resume if the sender supports it, else fail. */
+  private onChannelLost(reason: string) {
+    if (this.resuming || this.closed) return;
+    if (this.state.status === "receiving" && this.features.has("resume-v1") && this.resumes < MAX_RESUMES) {
+      void this.beginResume();
+      return;
+    }
+    if (["receiving", "ready", "password", "streaming"].includes(this.state.status)) this.fail(reason);
+  }
+
+  /**
+   * Keep the sink and the hash state, rejoin the signaling room (the sender
+   * re-offers on peer-joined), then ask for the stream from the next expected
+   * (file, chunk). Gives up after RESUME_WINDOW_MS.
+   */
+  private async beginResume() {
+    this.resuming = true;
+    this.resync = false;
+    clearInterval(this.stallTimer);
+    clearTimeout(this.connectTimer);
+    const pc = this.pc;
+    this.pc = null;
+    this.channel = null;
+    this.pendingIce = [];
+    try { pc?.close(); } catch { /* ignore */ }
+    this.update({ status: "resuming", speed: 0 });
+    clearTimeout(this.resumeTimer);
+    this.resumeTimer = setTimeout(() => {
+      if (this.resuming) this.fail("connection-lost");
+    }, RESUME_WINDOW_MS);
+    // Let an in-flight write finish (queued frames of the dead channel are dropped).
+    await this.queue.catch(() => undefined);
+    for (let i = 0; this.resuming && !this.closed; i++) {
+      this.signal.close();
+      this.signal = this.signal.clone();
+      try {
+        await this.signal.connect();
+        return;
+      } catch {
+        // role-taken: the relay has not noticed our old socket closing yet.
+        await new Promise((r) => setTimeout(r, Math.min(1000 + i * 500, 3000)));
+      }
+    }
+  }
+
+  private armStall() {
+    clearInterval(this.stallTimer);
+    this.lastData = Date.now();
+    this.stallTimer = setInterval(() => {
+      if (this.state.status !== "receiving") return clearInterval(this.stallTimer);
+      if (Date.now() - this.lastData > this.stallTimeoutMs) {
+        if (this.features.has("resume-v1") && this.resumes < MAX_RESUMES) this.onChannelLost("stalled");
+        else this.fail("stalled");
+      }
+    }, 1000);
+  }
+
+  /** Locked manifest while resuming: answer the new challenge with the kept keys. */
+  private async reauth(auth: P2PAuthChallenge) {
+    if (!this.pwKeys || !this.challenge || auth.salt !== this.challenge.salt || auth.iter !== this.challenge.iter) throw new Error("integrity-error");
+    this.challenge = auth;
+    this.pwMix = this.pwKeys.mix;
+    this.channel?.send(JSON.stringify({ type: "auth", proof: await passwordProof(this.pwKeys, this.code, auth.nonce) }));
+  }
+
+  /** Same share, same files as before the cut: continue where we stopped. */
+  private async resumeWith(msg: Extract<P2PControl, { type: "manifest" }>) {
+    const expires = msg.v === P2P_EXPIRING_VERSION ? msg.expires : undefined;
+    const secret = this.secret ?? (await unwrapSecret(this.code, msg.wrappedSecret));
+    if (!sameFiles(this.manifestFiles, msg.files) || expires !== this.manifestExpires || secret !== this.resolvedSecret) throw new Error("integrity-error");
+    if (!parseFeatures(msg.features).has("resume-v1")) throw new Error("connection-lost");
+    clearTimeout(this.resumeTimer);
+    this.resuming = false;
+    this.resync = false;
+    this.resumes += 1;
+    this.speedRef = { at: Date.now(), bytes: this.state.receivedBytes };
+    this.update({ status: "receiving", resumes: this.resumes, error: undefined });
+    this.channel?.send(JSON.stringify({ type: "hello", device: describeDevice() }));
+    this.channel?.send(JSON.stringify({ type: "start", from: { ...this.expected } }));
+    this.armStall();
   }
 
   private sendProgress(force = false) {
@@ -844,7 +1086,14 @@ export class P2PReceiver {
     if (typeof data === "string") {
       const msg = parseControl(data);
       if (!msg) return;
-      if (msg.type === "manifest" && msg.v === P2P_LOCKED_VERSION && msg.auth) {
+      if (msg.type === "manifest" && msg.v === P2P_LOCKED_VERSION && msg.auth && this.resuming) {
+        await this.reauth(msg.auth);
+      } else if (msg.type === "auth-fail" && this.resuming) {
+        throw new Error("integrity-error");
+      } else if (msg.type === "manifest" && this.resuming) {
+        if (msg.protected && !this.pwMix) throw new Error("auth-required");
+        await this.resumeWith(msg);
+      } else if (msg.type === "manifest" && msg.v === P2P_LOCKED_VERSION && msg.auth) {
         clearTimeout(this.connectTimer);
         this.challenge = msg.auth;
         this.pwMix = null;
@@ -870,7 +1119,13 @@ export class P2PReceiver {
         const secret = this.secret ?? (await unwrapSecret(this.code, msg.wrappedSecret));
         this.key = await deriveFileKey(secret, msg.protected ? this.pwMix! : undefined, expiring ? msg.expires : undefined);
         const fingerprint = await shareFingerprint(this.code, secret, expiring ? msg.expires : undefined);
+        this.resolvedSecret = secret;
+        this.manifestFiles = msg.files;
+        this.manifestExpires = expiring ? msg.expires : undefined;
+        this.features = parseFeatures(msg.features);
         this.update({
+          resumable: this.features.has("resume-v1") && this.features.has("integrity-v1"),
+          legacy: this.features.size === 0,
           status: "ready",
           authChecking: false,
           authError: false,
@@ -884,22 +1139,54 @@ export class P2PReceiver {
         });
         this.channel?.send(JSON.stringify({ type: "hello", device: describeDevice() }));
       } else if (msg.type === "file-end") {
+        // Stale end-of-file from the stream we asked to restart: ignore.
+        if (this.resync) return;
         const info = this.state.files[msg.index];
         if (!info || msg.index !== this.expected.file || msg.chunks !== chunkCount(info.size) || this.expected.chunk !== msg.chunks) {
           throw new Error("integrity-error");
         }
+        // FR-02.1 whole-file integrity, fail closed. Old senders send no hash.
+        const hash = await this.hasher.digest();
+        if (this.features.has("integrity-v1") && msg.hash !== hash) throw new Error("integrity-error");
+        this.fileHashes[msg.index] = hash;
+        this.hasher = new ChainHasher();
         if (msg.chunks === 0) await this.sink!.open(msg.index, info);
         await this.sink!.close();
         this.expected = { file: msg.index + 1, chunk: 0 };
         this.sendProgress(true);
         this.channel?.send(JSON.stringify({ type: "file-ack", index: msg.index }));
       } else if (msg.type === "done") {
+        if (this.resync) return;
         if (this.expected.file !== this.state.files.length) throw new Error("integrity-error");
         clearInterval(this.stallTimer);
+        const integrity = this.features.has("integrity-v1");
+        let receipt: TransferReceipt | undefined;
+        if (this.features.has("receipt-v1") && integrity && this.resolvedSecret) {
+          try {
+            receipt = await signReceipt(this.code, this.resolvedSecret, {
+              files: this.state.files.map((f, i) => ({ size: f.size, hash: this.fileHashes[i]! })),
+              totalSize: this.state.totalBytes,
+              startedAt: new Date(this.downloadStartedAt).toISOString(),
+              downloadedAt: new Date().toISOString(),
+              downloaderEphemeralId: newEphemeralId(),
+              passwordProtected: !!this.pwMix,
+              ...(this.manifestExpires ? { expires: this.manifestExpires } : {}),
+              resumed: this.resumes,
+            });
+            this.channel?.send(JSON.stringify({ type: "receipt", receipt }));
+          } catch {
+            receipt = undefined;
+          }
+        }
         // Explicit completion ack: sent only after every file was decrypted,
-        // verified (AES-GCM tags + chunk/file counts) and written.
+        // verified (AES-GCM tags + chunk/file counts + whole-file hash) and written.
         this.channel?.send(JSON.stringify({ type: "ack", bytes: this.state.receivedBytes }));
-        this.update({ status: "complete", receivedBytes: this.state.totalBytes });
+        this.update({
+          status: "complete",
+          receivedBytes: this.state.totalBytes,
+          ...(integrity ? { fileHashes: [...this.fileHashes] } : {}),
+          ...(receipt ? { receipt } : {}),
+        });
         // Let the ack flush (TURN can be slow) before tearing anything down.
         setTimeout(() => this.close(), 5000);
       } else if (msg.type === "cancel") {
@@ -914,12 +1201,34 @@ export class P2PReceiver {
       return;
     }
     if (!this.key || !this.sink) throw new Error("unexpected-data");
-    const { fileIndex, chunkIndex, plain } = await openChunk(this.key, data).catch(() => {
-      throw new Error("decrypt-error");
-    });
-    if (fileIndex !== this.expected.file || chunkIndex !== this.expected.chunk) throw new Error("integrity-error");
+    if (this.resuming) return;
+    const opened = await openChunk(this.key, data).catch(() => null);
+    const canRetry = this.features.has("resume-v1");
+    if (!opened) {
+      if (!canRetry) throw new Error("decrypt-error");
+      // Only the chunk we wait for counts (stale frames after a retry are dropped).
+      const head = data.byteLength >= 8 ? new DataView(data, 0, 8) : null;
+      if (!head || head.getUint32(0) !== this.expected.file || head.getUint32(4) !== this.expected.chunk) {
+        if (this.resync) return;
+        throw new Error("integrity-error");
+      }
+      const k = `${this.expected.file}:${this.expected.chunk}`;
+      this.retryCount = k === this.retryKey ? this.retryCount + 1 : 1;
+      this.retryKey = k;
+      if (this.retryCount > MAX_CHUNK_RETRIES) throw new Error("chunk-failed");
+      this.resync = true;
+      this.channel?.send(JSON.stringify({ type: "retry", file: this.expected.file, chunk: this.expected.chunk }));
+      return;
+    }
+    const { fileIndex, chunkIndex, plain } = opened;
+    if (fileIndex !== this.expected.file || chunkIndex !== this.expected.chunk) {
+      if (this.resync) return;
+      throw new Error("integrity-error");
+    }
+    this.resync = false;
     if (chunkIndex === 0) await this.sink.open(fileIndex, this.state.files[fileIndex]!);
     await this.sink.write(plain);
+    await this.hasher.update(plain);
     this.expected.chunk += 1;
     this.state = { ...this.state, receivedBytes: this.state.receivedBytes + plain.byteLength };
     this.onState(this.state);
@@ -938,6 +1247,7 @@ export class P2PReceiver {
     const keys = await derivePasswordKeys(password, c.salt, c.iter);
     const proof = await passwordProof(keys, this.code, c.nonce);
     this.pwMix = keys.mix;
+    this.pwKeys = keys;
     this.channel.send(JSON.stringify({ type: "auth", proof }));
   }
 
@@ -969,19 +1279,20 @@ export class P2PReceiver {
     }
     this.sink = sink;
     this.expected = { file: 0, chunk: 0 };
-    this.lastData = Date.now();
+    this.hasher = new ChainHasher();
+    this.fileHashes = [];
+    this.resumes = 0;
+    this.downloadStartedAt = Date.now();
     this.speedRef = { at: Date.now(), bytes: 0 };
-    this.update({ status: "receiving", receivedBytes: 0, speed: 0 });
+    this.update({ status: "receiving", receivedBytes: 0, speed: 0, resumes: 0 });
     this.channel.send(JSON.stringify({ type: "start" }));
-    clearInterval(this.stallTimer);
-    this.stallTimer = setInterval(() => {
-      if (this.state.status !== "receiving") return clearInterval(this.stallTimer);
-      if (Date.now() - this.lastData > this.stallTimeoutMs) this.fail("stalled");
-    }, 1000);
+    this.armStall();
   }
 
   close() {
     this.closed = true;
+    this.resuming = false;
+    clearTimeout(this.resumeTimer);
     clearTimeout(this.expiryTimer);
     clearTimeout(this.connectTimer);
     clearInterval(this.stallTimer);

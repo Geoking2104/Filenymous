@@ -10,6 +10,8 @@ import { describeDevice } from "./device";
 import PigeonFlight from "../home/PigeonFlight";
 import Fingerprint, { useShareFingerprint } from "../components/Fingerprint";
 import { CopiedLinkWarning, PasswordCopy } from "../components/ShareSafety";
+import ReceiptCard, { ReceiptVerifier } from "../components/ReceiptCard";
+import { etaSeconds, formatEta } from "../protocol/resume";
 
 interface Props {
   files: File[];
@@ -32,7 +34,7 @@ function shareBaseUrl(): string {
 const SHARE_LIVE: SenderStatus[] = ["waiting", "connecting", "connected", "transferring", "reconnecting", "failed", "streaming"];
 
 export default function P2PSendPanel({ files, message, password, stream, expires, onStop }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [state, setState] = useState<SenderState | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -77,6 +79,8 @@ export default function P2PSendPanel({ files, message, password, stream, expires
       case "decrypt-error":
       case "integrity-error":
         return t("p2p.integrityError");
+      case "chunk-failed":
+        return t("resume.chunkFailed");
       case "ice-failed":
       case "ice-timeout":
         return t("p2p.iceFailed");
@@ -225,9 +229,21 @@ export default function P2PSendPanel({ files, message, password, stream, expires
                 pct,
               })}
               {state.speed > 0 ? ` · ${formatBytes(state.speed)}/s` : ""}
+              {etaSeconds(state.confirmedBytes, state.totalBytes, state.speed) !== null
+                ? ` · ${t("resume.eta", { eta: formatEta(etaSeconds(state.confirmedBytes, state.totalBytes, state.speed), i18n.language) })}`
+                : ""}
+            </p>
+          )}
+          {state.status === "transferring" && state.resumedFrom !== undefined && (
+            <p className="fy-resume-note" data-testid="p2p-send-resumed">
+              {t("resume.senderResumed", { done: formatBytes(state.resumedFrom) })}
             </p>
           )}
         </>
+      )}
+      {state?.status === "complete" && state.receipt && <ReceiptCard receipt={state.receipt} role="sender" verified={state.receiptVerified} />}
+      {state?.status === "complete" && state.receiptVerified === false && (
+        <p className="fy-receipt-bad" data-testid="receipt-status">{t("receipt.notVerified")}</p>
       )}
       {state && state.log.length > 0 && (
         <div style={{ textAlign: "left", margin: ".6rem 0" }} data-testid="p2p-send-log">
@@ -246,6 +262,7 @@ export default function P2PSendPanel({ files, message, password, stream, expires
           </ul>
         </div>
       )}
+      {state && state.downloads > 0 && <ReceiptVerifier code={state.code} secret={state.secret} expires={state.expires} />}
       <p className="v3-footnote">{t("p2p.securityNote")}</p>
       <button type="button" className="v3-btn-ghost" data-testid="p2p-stop" onClick={() => void stop()}>
         {t("p2p.stop")}

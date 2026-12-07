@@ -56,6 +56,18 @@ Pour chaque événement, la CLI envoie en `POST` (JSON) :
 ```
 > ⚠️ **Le lien contient le secret** (après `#`) : quiconque lit le webhook peut télécharger le fichier tant que la CLI tourne. Le **code seul suffit aussi**, car le secret lui est rattaché. Utilisez `--webhook-no-link` pour retirer `link` et `code` du webhook, ou protégez le partage par `--password`.
 
+**Webhooks signés et nouveaux événements (0.8)**
+- `--webhook-secret <s>` (ou `FILENYMOUS_WEBHOOK_SECRET`, préférable) : chaque requête porte `X-Filenymous-Signature: t=<unix>,v1=<hex>`, où `v1 = HMAC-SHA256(secret, "<t>.<corps brut>")`, ainsi que `X-Filenymous-Event` et `X-Filenymous-Delivery` (identifiant unique). Côté récepteur, recalculez le HMAC sur le corps brut et refusez un `t` de plus de 5 minutes.
+- `--webhook-events all` (ou une liste) ajoute `download.started`, `download.failed` et `receipt.verified`. Par défaut, seuls les 4 événements historiques sont envoyés : les intégrations existantes ne voient aucun changement. Les champs `seq` et `at` permettent d'ordonner les livraisons.
+- `--receipts <dossier>` enregistre le reçu signé de chaque destinataire.
+
+### Reprise, intégrité et reçu
+- Un téléchargement coupé (réseau, veille) **reprend automatiquement** là où il s'est arrêté pendant 60 s, si l'expéditeur a une version récente (web à jour ou CLI ≥ 0.8). Chaque fichier est vérifié de bout en bout (empreinte `sha256-chain-v1`) et le transfert s'arrête en cas d'écart.
+- `filenymous receive … --receipt recu.json` enregistre le reçu signé (aucun nom de fichier, aucune IP).
+- `filenymous hash <fichier>` calcule l'empreinte telle qu'elle figure dans les reçus.
+- `filenymous receipt verify recu.json --link "<lien>" [--file <fichier>]` vérifie un reçu, et en option qu'il correspond au fichier.
+- Limite : le reçu est un HMAC dérivé du lien. Quiconque détient le lien, y compris l'expéditeur, peut en produire un. C'est une preuve de cohérence entre les parties, pas une attestation opposable par un tiers.
+
 ### Options communes
 - `--signal <url>` : relais de signalisation (`FILENYMOUS_SIGNAL_URL`).
 - `--app-url <url>` : base des liens (`FILENYMOUS_APP_URL`).
@@ -93,6 +105,18 @@ filenymous receive "<link or code>" [-o dir] [--password X] [--timeout 30m] [--j
 ### Webhook
 The JSON payload is the same as above, POSTed for `share.created`, `download.completed`, `share.expired` and `share.failed`.
 > ⚠️ **The link carries the decryption secret** in its `#fragment`, and **the code alone is enough** too. Anyone who can read your webhook payloads can download the file while the CLI runs. Use `--webhook-no-link` (drops `link` and `code`) or `--password`.
+
+**Signed webhooks and new events (0.8)**
+- `--webhook-secret <s>` (or, better, `FILENYMOUS_WEBHOOK_SECRET`): every request carries `X-Filenymous-Signature: t=<unix>,v1=<hex>` with `v1 = HMAC-SHA256(secret, "<t>.<raw body>")`, plus `X-Filenymous-Event` and `X-Filenymous-Delivery` (unique id). Recompute the HMAC over the raw body and reject a `t` older than 5 minutes.
+- `--webhook-events all` (or a list) adds `download.started`, `download.failed`, `receipt.verified`. The default is still the 4 historical events, so existing integrations see no change. `seq` and `at` order deliveries.
+- `--receipts <dir>` saves each recipient's signed receipt.
+
+### Resume, integrity and receipts
+- An interrupted download (network, sleep) **resumes automatically** for 60 s when the sender runs a recent version (up-to-date web app or CLI ≥ 0.8). Every file is checked end to end (`sha256-chain-v1`), and the transfer stops on any mismatch.
+- `filenymous receive … --receipt receipt.json` saves the signed receipt (no file name, no IP).
+- `filenymous hash <file>` prints the hash used in receipts.
+- `filenymous receipt verify receipt.json --link "<link>" [--file <file>]` checks a receipt, and optionally that it matches the file.
+- Limit: the receipt is an HMAC derived from the link. Anyone holding the link, the sender included, can produce one. It proves consistency between the parties, not a third-party attestation.
 
 ---
 

@@ -25,9 +25,11 @@ export interface P2PFileInfo {
 }
 
 export type P2PControl =
-  | { type: "manifest"; v: number; files: P2PFileInfo[]; chunkSize: number; wrappedSecret: string; message?: string; device?: string; auth?: P2PAuthChallenge; protected?: boolean; streamable?: boolean; expires?: number }
-  | { type: "start"; files?: number[] }
-  | { type: "file-end"; index: number; chunks: number }
+  | { type: "manifest"; v: number; files: P2PFileInfo[]; chunkSize: number; wrappedSecret: string; message?: string; device?: string; auth?: P2PAuthChallenge; protected?: boolean; streamable?: boolean; expires?: number; features?: string[] }
+  /** `from` (resume-v1): restart the sequential stream at this (file, chunk). */
+  | { type: "start"; files?: number[]; from?: { file: number; chunk: number } }
+  /** `hash` (integrity-v1): sha256-chain-v1 of the file's plaintext. */
+  | { type: "file-end"; index: number; chunks: number; hash?: string }
   | { type: "done" }
   | { type: "progress"; bytes: number }
   | { type: "file-ack"; index: number }
@@ -44,7 +46,11 @@ export type P2PControl =
    * `prefetch` ranges are served after any on-demand range (player seeks).
  * Receivers/senders that don't know this message simply never send it.
    */
-  | { type: "range"; index: number; from: number; to: number; prefetch?: boolean };
+  | { type: "range"; index: number; from: number; to: number; prefetch?: boolean }
+  /** resume-v1: a chunk failed to decrypt; resend from (file, chunk). */
+  | { type: "retry"; file: number; chunk: number }
+  /** receipt-v1: signed receipt, receiver → sender, before "ack". */
+  | { type: "receipt"; receipt: unknown };
 
 /** Max chunks one range request may ask for (4 MiB). */
 export const MAX_RANGE_CHUNKS = 64;
@@ -301,6 +307,15 @@ export function parseControl(text: string): P2PControl | null {
         if (a.iter < 100_000 || a.iter > 5_000_000) return null;
       }
     }
+    if (msg.type === "manifest" && msg.features !== undefined) {
+      if (!Array.isArray(msg.features) || msg.features.length > 32 || !msg.features.every((f) => typeof f === "string")) return null;
+    }
+    if (msg.type === "start" && msg.from !== undefined) {
+      const f = msg.from;
+      if (!f || typeof f !== "object" || ![f.file, f.chunk].every((n) => Number.isSafeInteger(n) && n >= 0)) return null;
+    }
+    if (msg.type === "retry" && ![msg.file, msg.chunk].every((n) => Number.isSafeInteger(n) && n >= 0)) return null;
+    if (msg.type === "file-end" && msg.hash !== undefined && !(typeof msg.hash === "string" && /^[0-9a-f]{64}$/.test(msg.hash))) return null;
     if (msg.type === "range") {
       const { index, from, to } = msg;
       if (![index, from, to].every((n) => Number.isSafeInteger(n) && n >= 0)) return null;

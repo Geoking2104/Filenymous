@@ -2164,5 +2164,53 @@
       "badge": "Preview safe: the secret is intact",
       "detail": "Link previews (messengers, bots) do not consume the secret: it is only read after a click on “Show the secret”."
     }
+  },
+  "resume": {
+    "resuming": "Connection lost at {{pct}}%: reconnecting to resume where the transfer stopped…",
+    "resumed_one": "Transfer resumed after {{count}} cut, without resending from the start.",
+    "resumed_other": "Transfer resumed after {{count}} cuts, without resending from the start.",
+    "senderResumed": "Resuming the transfer: {{done}} already received by the recipient.",
+    "eta": "~{{eta}} left",
+    "lost": "The connection with the sender was lost and could not be restored. Start the download again.",
+    "chunkFailed": "A piece of the file arrived corrupted several times: transfer stopped for safety.",
+    "integrityOk": "✓ Integrity verified: every file received is byte-for-byte identical to the sender’s.",
+    "legacy": "Link from an older version: no resume after a cut and no transfer receipt (same encryption)."
+  },
+  "receipt": {
+    "title": "Transfer receipt",
+    "pdfTitle": "Filenymous — Transfer receipt",
+    "receiverHint": "Receipt signed with the link’s key: it states which files (by hash) were received and when. It holds no file name and no IP address.",
+    "senderHint": "The recipient sent this signed receipt: it states which files (by hash) they received and when.",
+    "verified": "✓ Receipt verified",
+    "notVerified": "Invalid or unverifiable receipt",
+    "json": "Download (JSON)",
+    "pdf": "Download (PDF)",
+    "disclaimer": "Limit: this receipt is signed with a key derived from the link. Anyone holding the link, the sender included, can produce one. It proves consistency between both parties, not a third-party attestation.",
+    "files": "Files (size and integrity hash)",
+    "verifyHow": "Verification: on this share’s sending page (“Verify a receipt”), or from the command line: filenymous receipt verify receipt.json --link <link> [--file <file>]. Hashes can be recomputed with: filenymous hash <file>.",
+    "yes": "yes",
+    "no": "no",
+    "fields": {
+      "shareIdHash": "Share identifier (SHA-256 hash)",
+      "totalSize": "Total size",
+      "startedAt": "Download started (UTC)",
+      "downloadedAt": "Download finished (UTC)",
+      "downloaderEphemeralId": "Recipient ephemeral id",
+      "passwordProtected": "Password-protected",
+      "expires": "Link expiry (UTC)",
+      "resumed": "Resumes after a cut",
+      "integrity": "Integrity method",
+      "alg": "Signature",
+      "signature": "Signature (HMAC-SHA256)"
+    },
+    "verifyTitle": "Verify a receipt",
+    "verifyHint": "Pick a JSON receipt: it is checked in this browser with this share’s key. Nothing is uploaded.",
+    "checkOk": "✓ Genuine receipt for this share.",
+    "check": {
+      "malformed": "This file is not a valid Filenymous receipt.",
+      "other-share": "This receipt is for another share.",
+      "bad-signature": "Invalid signature: the receipt was modified.",
+      "file-mismatch": "The files don’t match the receipt."
+    }
   }
 }
