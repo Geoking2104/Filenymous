@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { createVault, SECURITY_HEADERS } from "./vault.js";
 import { createReports } from "./reports.js";
+import { createAsync } from "./async.js";
 
 const port = Number(process.env.PORT || 8789);
 const allowedOrigins = (process.env.ALLOWED_ORIGIN || "")
@@ -398,6 +399,10 @@ function iceServers() {
 const vault = createVault({ clientIp });
 // Reports reuse the KV only through their own module; IPs are never stored (see reports.js).
 const reports = createReports({ clientIp, securityHeaders: SECURITY_HEADERS });
+// Optional async relay (FR-01). OFF unless ASYNC_RELAY_ENABLED=1; it has its own
+// Redis client and disk directory, and any failure there only answers 503 on
+// /api/async/* — WebSocket signalling and P2P transfers are unaffected.
+const asyncRelay = createAsync({ clientIp, securityHeaders: SECURITY_HEADERS });
 
 function httpHandler(req, res) {
   const path = (req.url || "/").split("?")[0].replace(/^\/filenymous-signal/, "") || "/";
@@ -415,13 +420,23 @@ function httpHandler(req, res) {
     (path.startsWith("/api/v1/reports") ? reports : vault).handle(req, res, path, headers);
     return;
   }
+  if (path === "/api/async" || path.startsWith("/api/async/")) {
+    if (origin && !originAllowed(origin)) {
+      res.writeHead(403, headers);
+      return res.end(JSON.stringify({ error: "origin-not-allowed" }));
+    }
+    asyncRelay.handle(req, res, path, headers).catch(() => {
+      try { res.writeHead(503, headers); res.end(JSON.stringify({ error: "async-unavailable" })); } catch {}
+    });
+    return;
+  }
   if (req.method === "OPTIONS") {
     res.writeHead(204, headers);
     return res.end();
   }
   if (req.method === "GET" && (path === "/health" || path === "/healthz")) {
     res.writeHead(200, headers);
-    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, roomSessions: roomSessions.size, drops: drops.size, walls: walls.size, turn: TURN_URLS.length > 0 }));
+    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, roomSessions: roomSessions.size, drops: drops.size, walls: walls.size, turn: TURN_URLS.length > 0, async: asyncRelay.enabled() }));
   }
   if (req.method === "GET" && path === "/ice") {
     if (origin && !originAllowed(origin)) {

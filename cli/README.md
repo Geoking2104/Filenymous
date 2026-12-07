@@ -68,6 +68,19 @@ Pour chaque événement, la CLI envoie en `POST` (JSON) :
 - `filenymous receipt verify recu.json --link "<lien>" [--file <fichier>]` vérifie un reçu, et en option qu'il correspond au fichier.
 - Limite : le reçu est un HMAC dérivé du lien. Quiconque détient le lien, y compris l'expéditeur, peut en produire un. C'est une preuve de cohérence entre les parties, pas une attestation opposable par un tiers.
 
+### Envoi hors ligne (relais asynchrone, 0.9.0)
+
+Option, si le relais l'a activée (`ASYNC_RELAY_ENABLED`) : les fichiers sont chiffrés sur votre machine puis déposés sur le relais, qui ne détient que des données chiffrées. La commande se termine dès le dépôt ; le destinataire télécharge plus tard.
+
+```bash
+filenymous upload --async rapport.pdf --ttl 24h --max-downloads 3   # affiche le lien, puis quitte
+filenymous receive "https://filenymous.eu/app/#async:…/…" -o ./recus
+filenymous async status "<lien de gestion>"   # téléchargements + reçus vérifiés
+filenymous async revoke "<lien de gestion>"   # suppression immédiate
+```
+
+`--ttl` : 24 h par défaut, 7 j maximum. `--max-downloads 0` = illimité jusqu'à l'expiration. Les fichiers sont supprimés à l'expiration, après le dernier téléchargement, à la révocation ou après 5 mots de passe erronés. Pas de `--stream` en mode asynchrone.
+
 ### Options communes
 - `--signal <url>` : relais de signalisation (`FILENYMOUS_SIGNAL_URL`).
 - `--app-url <url>` : base des liens (`FILENYMOUS_APP_URL`).
@@ -119,6 +132,19 @@ The JSON payload is the same as above, POSTed for `share.created`, `download.com
 - Limit: the receipt is an HMAC derived from the link. Anyone holding the link, the sender included, can produce one. It proves consistency between the parties, not a third-party attestation.
 
 ---
+
+### Offline sending (async relay, 0.9.0)
+
+Optional, when the relay enables it (`ASYNC_RELAY_ENABLED`): files are encrypted on your machine, then dropped on the relay, which only holds encrypted data. The command exits as soon as the upload is done; the recipient downloads later.
+
+```bash
+filenymous upload --async report.pdf --ttl 24h --max-downloads 3   # prints the link, then exits
+filenymous receive "https://filenymous.eu/app/#async:…/…" -o ./in
+filenymous async status "<manage link>"   # downloads + verified receipts
+filenymous async revoke "<manage link>"   # delete now
+```
+
+`--ttl`: 24 h by default, 7 d max. `--max-downloads 0` = unlimited until expiry. Files are deleted at expiry, after the last download, on revoke, or after 5 wrong passwords. No `--stream` in async mode.
 
 ## Agents IA / Sharewall
 

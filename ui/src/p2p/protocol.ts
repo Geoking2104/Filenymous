@@ -162,12 +162,22 @@ export function randomB64(bytes = 16): string {
 }
 
 export async function derivePasswordKeys(password: string, salt: string, iterations = PASSWORD_ITERATIONS): Promise<PasswordKeys> {
+  return (await derivePasswordMaterial(password, salt, iterations)).keys;
+}
+
+/**
+ * Same PBKDF2 derivation, also returning the raw HMAC key as `verifier`
+ * (b64url). Only the async relay uses it: the relay stores the verifier so it
+ * can check proofs and enforce the 5-attempt limit while the sender is
+ * offline. It never sees `mix`, so it cannot decrypt the files.
+ */
+export async function derivePasswordMaterial(password: string, salt: string, iterations = PASSWORD_ITERATIONS): Promise<{ keys: PasswordKeys; verifier: string }> {
   const material = await crypto.subtle.importKey("raw", buf(new TextEncoder().encode(password.normalize("NFC"))), "PBKDF2", false, ["deriveBits"]);
   const bits = new Uint8Array(
     await crypto.subtle.deriveBits({ name: "PBKDF2", salt: buf(b64urlDecode(salt)), iterations, hash: "SHA-256" }, material, 512),
   );
   const auth = await crypto.subtle.importKey("raw", buf(bits.slice(0, 32)), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-  return { auth, mix: bits.slice(32) };
+  return { keys: { auth, mix: bits.slice(32) }, verifier: b64urlEncode(bits.slice(0, 32)) };
 }
 
 function authMessage(code: string, nonce: string): ArrayBuffer {

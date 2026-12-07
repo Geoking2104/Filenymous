@@ -15,6 +15,13 @@ Environment=ALLOWED_ORIGIN=https://filenymous.eu,https://www.filenymous.eu,https
 Environment=TRUST_PROXY=1
 # Optional TURN settings (TURN_URLS, TURN_SECRET, STUN_URLS). Keep secrets out of git:
 EnvironmentFile=-/etc/filenymous-signal.env
+# Optional async relay (FR-01). To enable: uncomment the two lines below (systemd
+# creates /var/lib/filenymous-async owned by the service user, mode 0700, and
+# makes it writable despite ProtectSystem=strict), then set in
+# /etc/filenymous-signal.env: ASYNC_RELAY_ENABLED=1 and
+# ASYNC_STORAGE_DIR=/var/lib/filenymous-async (see docs/DEPLOY-ASYNC.fr.md).
+#StateDirectory=filenymous-async
+#StateDirectoryMode=0700
 ExecStart=/usr/bin/node /opt/filenymous-signal/app/server.js
 Restart=on-failure
 RestartSec=3

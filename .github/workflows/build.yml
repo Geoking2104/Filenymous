@@ -151,6 +151,10 @@ jobs:
         run: npm ci
         working-directory: p2p-signal
 
+      - name: Relay tests (signaling, Vault, reports, wall, async relay)
+        run: npm test
+        working-directory: p2p-signal
+
       - name: Run standalone web tests
         run: >
           npx vitest run
@@ -187,7 +191,7 @@ jobs:
         run: npm run build -- --base=/app/
         working-directory: ui
       - name: Wall, home, Document and SEO unit tests
-        run: npx vitest run src/wall/ src/home/ src/safe/ src/document/ src/messenger/ src/i18n/copy.test.ts src/seo.test.ts src/p2p/ src/protocol/ src/components/receiptExport.test.ts src/holochain/runtime.test.ts
+        run: npx vitest run src/wall/ src/home/ src/safe/ src/document/ src/messenger/ src/i18n/copy.test.ts src/seo.test.ts src/p2p/ src/protocol/ src/components/receiptExport.test.ts src/holochain/runtime.test.ts src/async/
         working-directory: ui
 
   document-e2e:
@@ -213,7 +217,7 @@ jobs:
         run: npm ci --no-audit --no-fund
         working-directory: p2p-signal
       - name: Safety UX, integrity and receipts (browser, local relay)
-        run: npx playwright test e2e/safety-ux.spec.ts e2e/resume-receipt.spec.ts --reporter=line
+        run: npx playwright test e2e/safety-ux.spec.ts e2e/resume-receipt.spec.ts e2e/async-relay.spec.ts --reporter=line
         working-directory: ui
       - name: Upload Playwright results
         if: failure()
