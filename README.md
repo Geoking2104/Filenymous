@@ -189,6 +189,8 @@ Procédures, historique et vérifications : [`docs/DEPLOYMENT.md`](docs/DEPLOYME
 
 [`docs/SHAREWALL.md`](docs/SHAREWALL.md) · [`cli/README.md`](cli/README.md) · [`extension/README.md`](extension/README.md) · [`p2p-signal/README.md`](p2p-signal/README.md) · [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · [`docs/openapi-vault.yaml`](docs/openapi-vault.yaml) · [`docs/SEO_LLM_STRATEGY.md`](docs/SEO_LLM_STRATEGY.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md)
 
+Sécurité : signaler une faille en privé via [`SECURITY.md`](SECURITY.md) (et `https://filenymous.eu/.well-known/security.txt`) · ce que voit chaque serveur : [`docs/TRANSPARENCY.md`](docs/TRANSPARENCY.md) · périmètre d’audit : [`docs/AUDIT_SCOPE.md`](docs/AUDIT_SCOPE.md) · modèle de sécurité : [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md).
+
 Licence : [MIT](LICENSE).
 
 ---
@@ -328,5 +330,7 @@ Procedures, history and checks: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Secr
 ### Documentation
 
 [`docs/SHAREWALL.md`](docs/SHAREWALL.md) · [`cli/README.md`](cli/README.md) · [`extension/README.md`](extension/README.md) · [`p2p-signal/README.md`](p2p-signal/README.md) · [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · [`docs/openapi-vault.yaml`](docs/openapi-vault.yaml) · [`docs/SEO_LLM_STRATEGY.md`](docs/SEO_LLM_STRATEGY.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) · [`CONTRIBUTING.md`](CONTRIBUTING.md)
+
+Security: report a vulnerability privately via [`SECURITY.md`](SECURITY.md) (and `https://filenymous.eu/.well-known/security.txt`) · what each server sees: [`docs/TRANSPARENCY.md`](docs/TRANSPARENCY.md) · audit scope: [`docs/AUDIT_SCOPE.md`](docs/AUDIT_SCOPE.md) · security model: [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md).
 
 License: [MIT](LICENSE).

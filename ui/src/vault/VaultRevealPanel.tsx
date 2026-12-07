@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLeaveGuard } from "../home/confirmLeave";
+import { PreviewSafeBadge } from "../components/ShareSafety";
 import { openSecret, parseSecretLink, revealToken } from "./crypto";
 import { VaultError, getSecretMeta, revealSecret, vaultBase, type SecretMeta } from "./api";
 
@@ -115,6 +116,7 @@ export default function VaultRevealPanel({ hash }: Props) {
       {view.kind === "error" && <div className="v3-warn" role="alert">{view.message}</div>}
       {view.kind === "ready" && (
         <form onSubmit={reveal}>
+          <PreviewSafeBadge />
           <p className="v3-muted">{view.meta.reads === 1 ? t("vault.revealOnceWarning") : t("vault.revealTtlInfo", { date: new Date(view.meta.expiresAt).toLocaleString() })}</p>
           {view.meta.pw && (
             <label className="v3-field">

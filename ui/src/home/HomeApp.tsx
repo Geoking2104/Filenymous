@@ -7,6 +7,8 @@ import { Carousel } from "./Carousel";
 import { mediaKind } from "../p2p/media";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SensitiveHint } from "../components/ShareSafety";
+import { sensitiveNames } from "../protocol/sensitive";
 import P2PSendPanel from "../p2p/P2PSendPanel";
 import P2PReceivePanel from "../p2p/P2PReceivePanel";
 import { isP2PHash, parseShareInput, shareFragment } from "../p2p/protocol";
@@ -268,6 +270,7 @@ export default function HomeApp({ hash }: { hash: string }) {
             </li>
           ))}
         </ul>
+        <SensitiveHint names={sensitiveNames(picked.map((f) => f.name))} />
         <p className="pz-review-drop-hint" aria-hidden="true">{reviewDrag ? t("pz.dropMoreActive") : t("pz.dropMore")}</p>
         {picked.some((f) => mediaKind(f.name, f.type)) && (
           <label className="pz-stream-opt">

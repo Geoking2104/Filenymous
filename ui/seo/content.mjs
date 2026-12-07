@@ -16,7 +16,7 @@ export const SITE = {
   relay: "wss://www.opendpe.net/filenymous-signal/",
   vaultApi: "https://www.opendpe.net/filenymous-signal/api/v1/secrets",
   license: "MIT",
-  updated: "2026-11-19",
+  updated: "2026-12-07",
 };
 
 export const abs = (path) => SITE.origin + path;
@@ -560,7 +560,9 @@ export const SECURITY = {
         "Destinataire qui copie ou republie ce qu’il a reçu.",
       ]],
       ["Audit", [
-        "Aucun audit de sécurité externe n’a encore été réalisé. Le code est open source (MIT) et les rapports de vulnérabilité sont bienvenus via GitHub.",
+        "Aucun audit de sécurité externe n’a encore été réalisé (son périmètre est publié dans docs/AUDIT_SCOPE.md). Le code est open source (MIT).",
+        "Signaler une vulnérabilité : formulaire privé GitHub (Security › Report a vulnerability), politique dans SECURITY.md, et https://filenymous.eu/.well-known/security.txt.",
+        "Ce que chaque serveur voit, service par service : https://filenymous.eu/app/transparence/",
       ]],
     ],
   },
@@ -604,8 +606,87 @@ export const SECURITY = {
         "A recipient copying or republishing what they received.",
       ]],
       ["Audit", [
-        "No external security audit has been carried out yet. The code is open source (MIT) and vulnerability reports are welcome via GitHub.",
+        "No external security audit has been carried out yet (its scope is published in docs/AUDIT_SCOPE.md). The code is open source (MIT).",
+        "Report a vulnerability: GitHub private form (Security › Report a vulnerability), policy in SECURITY.md, and https://filenymous.eu/.well-known/security.txt.",
+        "What each server sees, service by service: https://filenymous.eu/app/en/transparency/",
       ]],
     ],
   },
 };
+
+/**
+ * Transparency page (FR-07.3): what each server sees / does not see, per
+ * service. Checked against p2p-signal/{server,vault,reports}.js,
+ * ui/src/p2p/{protocol,session}.ts, ui/src/{safe,messenger,document}/,
+ * ui/index.html (Umami guard) and deploy/ovh-root/.htaccess. Update it in the
+ * same PR as any change of what a server can see.
+ */
+export const TRANSPARENCY = {
+  slug: { fr: "transparence", en: "transparency" },
+  fr: {
+    title: "Transparence — ce que les serveurs de Filenymous voient, service par service",
+    description: "Pour chaque service Filenymous : ce que voient le relais, l’hébergeur et la mesure d’audience, ce qu’ils ne voient pas, et ce qui est conservé et combien de temps.",
+    h1: "Transparence : ce que voient nos serveurs",
+    lead: "Filenymous utilise trois serveurs : l’hébergement statique (OVH) qui sert l’application, un relais (wss://www.opendpe.net/filenymous-signal/, VPS OVHcloud) avec une base Redis, et un serveur TURN de secours. Voici, service par service, ce que chacun voit réellement.",
+    labels: { sees: "Ce que le serveur voit", notSees: "Ce qu’il ne voit pas", stored: "Ce qui est conservé" },
+    services: [
+      { name: "Transfert direct, streaming, CLI et extension (lien complet ou QR)", sees: ["Le relais : les adresses IP des deux pairs, le code de partage (123-456-ABC), les paramètres WebRTC (candidats ICE, SDP) et l’heure.", "Le serveur TURN, seulement si la connexion directe échoue : les IP et des octets déjà chiffrés (donc la taille approximative).", "Limite connue : les noms et tailles des fichiers et le message ne sont protégés que par le chiffrement DTLS de WebRTC, dont les empreintes passent par le relais. Un relais malveillant qui s’interposerait pourrait les voir, jamais le contenu."], notSees: ["La clé (après le # du lien), le contenu des fichiers, le mot de passe."], stored: ["Rien sur disque. La salle de signalisation reste en mémoire tant que l’expéditeur est en ligne (10 minutes sans activité au plus)."] },
+      { name: "Transfert direct avec le code court seul (sans lien)", sees: ["Comme ci-dessus, plus : le secret du partage voyage chiffré avec une clé dérivée du code, que le relais connaît (c’est le nom de la salle).", "Un relais malveillant pourrait donc s’interposer et lire le partage. Pour un fichier sensible, envoyez le lien complet ou le QR code, et comparez l’empreinte du partage."], notSees: ["Le mot de passe éventuel : il n’est jamais transmis ; sans lui, le contenu reste illisible même pour un relais malveillant."], stored: ["Rien sur disque."] },
+      { name: "Dropzone et Espace client-prestataire", sees: ["Le relais : les IP, l’identifiant de la dropzone, les identifiants aléatoires des contributeurs et l’échéance."], notSees: ["Les clés (dans le fragment), le contenu et le nom des fichiers déposés, le mot de passe."], stored: ["En mémoire uniquement, jusqu’à l’échéance (30 jours au plus). Les fichiers vont directement dans le navigateur de l’hôte."] },
+      { name: "Sharewall", sees: ["Le relais : les IP, l’identifiant du mur, le nombre de participants (8 au plus). Les connexions /wall ne sont pas journalisées par nginx."], notSees: ["Les messages, fichiers, notes, réactions, sondages, écrans partagés : tout passe chiffré de navigateur à navigateur via l’hôte."], stored: ["Rien : le contenu vit dans la mémoire du navigateur de l’hôte et disparaît à la fermeture."] },
+      { name: "Secret à usage unique", sees: ["Le relais : l’IP de création et de lecture (journal d’accès nginx standard et limitation de débit en mémoire), la taille du texte chiffré, la durée choisie."], notSees: ["La clé (#s:<id>/<clé>), le secret en clair, le mot de passe."], stored: ["Dans Redis : le texte chiffré et sha256(jeton), jusqu’à la première lecture ou l’expiration (60 s à 7 jours). Redis tourne actuellement sans persistance : un redémarrage efface aussi les secrets en attente."] },
+      { name: "Canal de signalement", sees: ["Le relais : la clé publique de l’organisation et des signalements chiffrés. Ces requêtes ne sont pas journalisées par nginx ; la limitation de débit utilise un HMAC de l’IP avec une clé renouvelée régulièrement."], notSees: ["Le contenu des signalements, les pièces jointes (métadonnées EXIF/GPS/PDF retirées dans le navigateur), l’identité du lanceur d’alerte, la clé privée de l’organisation."], stored: ["Dans Redis, chiffré : 90 jours par signalement, 365 jours par boîte d’organisation."] },
+      { name: "Coffre-fort", sees: ["Le relais : l’identifiant de la boîte de réception (salle de signalisation) quand le coffre est déverrouillé, les IP lors d’un partage pair-à-pair."], notSees: ["Les éléments du coffre, la phrase de récupération, le mot de passe, les clés."], stored: ["Rien côté serveur. Le coffre est chiffré dans le navigateur (SQLite/OPFS)."] },
+      { name: "Document (éditeur et outils PDF)", sees: ["Rien : l’édition, la signature et la conversion se font dans le navigateur."], notSees: ["Le document, son nom, son contenu."], stored: ["Le brouillon est gardé dans le navigateur (IndexedDB) pour être repris plus tard ; les PDF seulement si vous l’activez. « Fermer et oublier » l’efface."] },
+      { name: "Messagerie (profil et amis)", sees: ["Rien pour l’instant : les invitations passent par des liens que vous copiez vous-même."], notSees: ["Votre profil, votre photo, votre liste d’amis."], stored: ["Dans le navigateur uniquement."] },
+      { name: "Ancien lien magique (application Holochain)", sees: ["L’hébergement OVH (/rcpt/) : un identifiant aléatoire et l’heure d’ouverture ou de téléchargement, pour afficher « ouvert » / « téléchargé » à l’expéditeur, plus l’IP comme pour toute requête web."], notSees: ["Le fichier, la clé, le mot de passe, les contacts."], stored: ["L’identifiant et l’horodatage sur l’hébergement OVH."] },
+      { name: "Site web et mesure d’audience", sees: ["L’hébergement OVH : l’IP et la page demandée (journaux d’accès habituels d’un site).", "Umami auto-hébergé : le chemin de la page, sans cookie ni stockage local ; rien si Do Not Track ou Global Privacy Control est actif."], notSees: ["Le fragment (#…) et la query string : jamais envoyés. Umami est coupé sur les pages de secret, de signalement et de Sharewall."], stored: ["Statistiques agrégées dans Umami ; journaux d’accès selon l’hébergeur."] },
+    ],
+    outro: [
+      "Ce que nous ne pouvons pas faire, par construction : lire vos fichiers, vos secrets, vos signalements ou votre coffre, les remettre à quiconque, ou les analyser.",
+      "Signaler une vulnérabilité : voir la politique de divulgation (SECURITY.md sur GitHub) et https://filenymous.eu/.well-known/security.txt. Aucun audit externe n’a encore été réalisé ; son périmètre est publié dans docs/AUDIT_SCOPE.md.",
+    ],
+  },
+  en: {
+    title: "Transparency — what Filenymous servers see, service by service",
+    description: "For each Filenymous service: what the relay, the host and analytics see, what they do not see, and what is kept and for how long.",
+    h1: "Transparency: what our servers see",
+    lead: "Filenymous uses three servers: static hosting (OVH) that serves the app, a relay (wss://www.opendpe.net/filenymous-signal/, OVHcloud VPS) with a Redis database, and a fallback TURN server. Here is, service by service, what each one actually sees.",
+    labels: { sees: "What the server sees", notSees: "What it does not see", stored: "What is kept" },
+    services: [
+      { name: "Direct transfer, streaming, CLI and extension (full link or QR)", sees: ["The relay: both peers’ IP addresses, the share code (123-456-ABC), WebRTC parameters (ICE candidates, SDP) and timing.", "The TURN server, only when a direct connection fails: IPs and already-encrypted bytes (hence the approximate size).", "Known limit: file names, sizes and the message are protected only by WebRTC’s DTLS encryption, whose fingerprints go through the relay. A malicious relay stepping in could see them, never the content."], notSees: ["The key (after the # of the link), file contents, the password."], stored: ["Nothing on disk. The signaling room stays in memory while the sender is online (10 minutes of inactivity at most)."] },
+      { name: "Direct transfer with the short code only (no link)", sees: ["As above, plus: the share secret travels encrypted with a key derived from the code, which the relay knows (it is the room name).", "A malicious relay could therefore step in and read the share. For a sensitive file, send the full link or the QR code, and compare the share fingerprint."], notSees: ["The optional password: it is never sent; without it the content stays unreadable even to a malicious relay."], stored: ["Nothing on disk."] },
+      { name: "Dropzone and Client-provider space", sees: ["The relay: IPs, the dropzone id, contributors’ random ids and the deadline."], notSees: ["The keys (in the fragment), dropped files’ contents and names, the password."], stored: ["In memory only, until the deadline (30 days at most). Files go straight to the host’s browser."] },
+      { name: "Sharewall", sees: ["The relay: IPs, the wall id, the number of participants (8 at most). /wall connections are not logged by nginx."], notSees: ["Messages, files, notes, reactions, polls, shared screens: everything flows encrypted browser to browser through the host."], stored: ["Nothing: content lives in the host browser’s memory and disappears when it closes."] },
+      { name: "One-time secret", sees: ["The relay: the IP that creates and reads it (standard nginx access log and in-memory rate limiting), the ciphertext size, the chosen duration."], notSees: ["The key (#s:<id>/<key>), the plaintext secret, the password."], stored: ["In Redis: the ciphertext and sha256(token), until the first read or expiry (60 s to 7 days). Redis currently runs without persistence: a restart also wipes pending secrets."] },
+      { name: "Whistleblowing channel", sees: ["The relay: the organisation’s public key and encrypted reports. These requests are not logged by nginx; rate limiting uses an HMAC of the IP with a regularly renewed key."], notSees: ["Report contents, attachments (EXIF/GPS/PDF metadata stripped in the browser), the whistleblower’s identity, the organisation’s private key."], stored: ["In Redis, encrypted: 90 days per report, 365 days per organisation mailbox."] },
+      { name: "Vault (Coffre-fort)", sees: ["The relay: the inbox id (signaling room) while the vault is unlocked, IPs during a peer-to-peer share."], notSees: ["Vault items, the recovery phrase, the password, the keys."], stored: ["Nothing server-side. The vault is encrypted in the browser (SQLite/OPFS)."] },
+      { name: "Document (editor and PDF tools)", sees: ["Nothing: editing, signing and conversion happen in the browser."], notSees: ["The document, its name, its content."], stored: ["The draft is kept in the browser (IndexedDB) so you can resume later; PDFs only if you turn it on. “Close and forget” erases it."] },
+      { name: "Messenger (profile and friends)", sees: ["Nothing for now: invitations go through links you copy yourself."], notSees: ["Your profile, your photo, your friends list."], stored: ["In the browser only."] },
+      { name: "Legacy magic link (Holochain app)", sees: ["OVH hosting (/rcpt/): a random id and the time of opening or download, to show “opened” / “downloaded” to the sender, plus the IP like any web request."], notSees: ["The file, the key, the password, contacts."], stored: ["The id and timestamp on OVH hosting."] },
+      { name: "Website and analytics", sees: ["OVH hosting: the IP and the requested page (a website’s usual access logs).", "Self-hosted Umami: the page path, no cookie, no local storage; nothing at all with Do Not Track or Global Privacy Control on."], notSees: ["The fragment (#…) and the query string: never sent. Umami is off on secret, report and Sharewall pages."], stored: ["Aggregated statistics in Umami; access logs as kept by the host."] },
+    ],
+    outro: [
+      "What we cannot do, by design: read your files, secrets, reports or vault, hand them to anyone, or analyse them.",
+      "Report a vulnerability: see the disclosure policy (SECURITY.md on GitHub) and https://filenymous.eu/.well-known/security.txt. No external audit has been carried out yet; its scope is published in docs/AUDIT_SCOPE.md.",
+    ],
+  },
+};
+
+/** RFC 9116 security.txt, served from the web root (/.well-known/security.txt). */
+export function securityTxt(now = new Date()) {
+  const expires = new Date(now.getTime() + 365 * 86_400_000);
+  expires.setUTCHours(0, 0, 0, 0);
+  return [
+    "# Filenymous — vulnerability disclosure (RFC 9116)",
+    `Contact: ${SITE.repo}/security/advisories/new`,
+    `Expires: ${expires.toISOString().replace(/\.\d{3}Z$/, "Z")}`,
+    `Policy: ${SITE.repo}/blob/main/SECURITY.md`,
+    `Acknowledgments: ${SITE.repo}/blob/main/SECURITY.md#acknowledgments`,
+    "Preferred-Languages: fr, en",
+    `Canonical: ${SITE.origin}/.well-known/security.txt`,
+    "# Encryption: PLACEHOLDER — no PGP key has been published yet. Use the",
+    "# GitHub private advisory form above (end-to-end with GitHub, not public).",
+    "",
+  ].join("\n");
+}

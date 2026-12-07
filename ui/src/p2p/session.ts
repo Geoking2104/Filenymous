@@ -28,6 +28,7 @@ import {
 import { SignalClient, iceCandidateInit, type SignalPayload } from "./signal";
 import type { FileSink } from "./sink";
 import { StreamReader } from "./stream";
+import { shareFingerprint, type ShareFingerprint } from "../protocol/fingerprint";
 
 const HIGH_WATER = 4 * 1024 * 1024;
 export const LOW_WATER = 1 * 1024 * 1024;
@@ -118,6 +119,8 @@ export interface ReceiverState {
   streamable?: boolean;
   /** Expiry (Unix seconds) of an expiring share. */
   expires?: number;
+  /** FR-05.1: fingerprint of the share (code + secret), to compare with the sender. */
+  fingerprint?: ShareFingerprint;
   error?: string;
 }
 
@@ -866,6 +869,7 @@ export class P2PReceiver {
         }
         const secret = this.secret ?? (await unwrapSecret(this.code, msg.wrappedSecret));
         this.key = await deriveFileKey(secret, msg.protected ? this.pwMix! : undefined, expiring ? msg.expires : undefined);
+        const fingerprint = await shareFingerprint(this.code, secret, expiring ? msg.expires : undefined);
         this.update({
           status: "ready",
           authChecking: false,
@@ -875,6 +879,7 @@ export class P2PReceiver {
           peerDevice: msg.device,
           streamable: msg.streamable === true,
           ...(expiring ? { expires: msg.expires } : {}),
+          fingerprint,
           totalBytes: msg.files.reduce((n, f) => n + f.size, 0),
         });
         this.channel?.send(JSON.stringify({ type: "hello", device: describeDevice() }));
