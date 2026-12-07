@@ -12,6 +12,7 @@ import StreamPlayer from "./StreamPlayer";
 import ExpiryCountdown from "./ExpiryCountdown";
 import { canPlayInBrowser, mediaKind } from "./media";
 import { streamingAvailable, type StreamReader } from "./stream";
+import Fingerprint from "../components/Fingerprint";
 
 /** How long we wait for a sender before explaining what may be wrong (the session keeps waiting). */
 export const NO_SENDER_HINT_MS = 25_000;
@@ -164,6 +165,7 @@ export default function P2PReceivePanel({ hash, onStreamable, noSenderHintMs }: 
         </ul>
       )}
       {state.expires && state.status !== "error" && state.status !== "complete" && <ExpiryCountdown expires={state.expires} />}
+      {state.status !== "error" && <Fingerprint fp={state.fingerprint} role="receiver" />}
       <div className="v3-status" data-testid="p2p-recv-status" data-status={state.status} style={{ margin: ".6rem 0" }}>
         <span className="v3-pulse" />
         {statusText}

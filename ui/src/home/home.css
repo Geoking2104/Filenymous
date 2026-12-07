@@ -383,3 +383,15 @@
 .pz-no-sender { text-align: left; }
 .pz-no-sender p { margin: .35rem 0 0; }
 .pz-no-sender .pz-actions { justify-content: flex-start; margin-top: .7rem; }
+
+/* Safety UX (FR-05): fingerprint, two-channel password, copy warning, preview badge. */
+.fy-fingerprint { margin: .7rem auto; padding: .7rem .9rem; max-width: 26rem; border: 1px dashed var(--fy-border-strong); border-radius: var(--fy-radius-sm); background: var(--fy-surface-2); color: var(--fy-text); text-align: center; }
+.fy-fingerprint-head { font-size: .78rem; font-weight: 600; color: var(--fy-text-2); text-transform: uppercase; letter-spacing: .04em; }
+.fy-fingerprint-words { font-size: 1.05rem; font-weight: 700; margin-top: .25rem; color: var(--fy-accent-ink); word-spacing: .1em; }
+.fy-fingerprint-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .95rem; letter-spacing: .08em; color: var(--fy-text); }
+.fy-fingerprint-hint { font-size: .75rem; color: var(--fy-text-3); margin: .35rem 0 0; }
+.fy-two-channel { display: flex; flex-direction: column; align-items: center; gap: .3rem; margin: .2rem 0 .7rem; }
+.fy-two-channel-hint, .fy-copy-warning { font-size: .78rem; margin: 0; color: var(--fy-text-2); }
+.fy-copy-warning { color: var(--fy-warn-text); margin: -.2rem 0 .6rem; }
+.fy-preview-safe { display: inline-block; font-size: .8rem; font-weight: 600; color: var(--fy-success); border: 1px solid currentColor; border-radius: 999px; padding: .15rem .65rem; margin: .2rem 0 .6rem; }
+.fy-sensitive p { margin: .25rem 0 0; }

@@ -2143,5 +2143,26 @@
       "avatar-unreadable": "Impossible de lire cette image.",
       "avatar-too-big": "Impossible de réduire cette image à 48 Ko."
     }
+  },
+  "safety": {
+    "fingerprint": {
+      "title": "Empreinte du partage",
+      "senderHint": "Lisez-la à votre destinataire (téléphone, en personne) : la même empreinte doit s’afficher chez lui avant qu’il ouvre un fichier sensible.",
+      "receiverHint": "Comparez-la avec celle de l’expéditeur avant d’ouvrir un fichier sensible. Si elle diffère, n’ouvrez rien et prévenez-le."
+    },
+    "password": {
+      "copy": "Copier le mot de passe",
+      "copied": "Mot de passe copié",
+      "hint": "Envoyez le lien par un canal et le mot de passe par un autre (par exemple le lien par e-mail, le mot de passe par SMS)."
+    },
+    "copyWarning": "Lien copié : il contient la clé. Ne le collez pas dans un salon public ou un document partagé.",
+    "sensitive": {
+      "title": "Ce fichier semble sensible",
+      "body": "{{names}} : ajoutez un mot de passe (envoyé par un autre canal), comparez l’empreinte avec votre destinataire et arrêtez le partage dès le téléchargement terminé. Ce n’est qu’une suggestion."
+    },
+    "previewSafe": {
+      "badge": "Aperçu sans risque : le secret reste intact",
+      "detail": "Les aperçus de liens (messageries, robots) ne consomment pas le secret : il n’est lu qu’après un clic sur « Afficher le secret »."
+    }
   }
 }

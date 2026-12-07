@@ -2143,5 +2143,26 @@
       "avatar-unreadable": "Can't read this image.",
       "avatar-too-big": "Can't reduce this image to 48 KB."
     }
+  },
+  "safety": {
+    "fingerprint": {
+      "title": "Share fingerprint",
+      "senderHint": "Read it to your recipient (phone, in person): the same fingerprint must show on their side before they open a sensitive file.",
+      "receiverHint": "Compare it with the sender’s before opening a sensitive file. If it differs, open nothing and tell them."
+    },
+    "password": {
+      "copy": "Copy password",
+      "copied": "Password copied",
+      "hint": "Send the link on one channel and the password on another (for example the link by email, the password by text message)."
+    },
+    "copyWarning": "Link copied: it contains the key. Do not paste it in a public chat or a shared document.",
+    "sensitive": {
+      "title": "This file looks sensitive",
+      "body": "{{names}}: add a password (sent another way), compare the fingerprint with your recipient and stop sharing once the download is done. This is only a suggestion."
+    },
+    "previewSafe": {
+      "badge": "Preview safe: the secret is intact",
+      "detail": "Link previews (messengers, bots) do not consume the secret: it is only read after a click on “Show the secret”."
+    }
   }
 }

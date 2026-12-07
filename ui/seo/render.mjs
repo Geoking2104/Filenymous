@@ -1,5 +1,5 @@
 /** Static SEO / agent-discoverability renderers (pure functions, no I/O). */
-import { SITE, FEATURES, FAQ, UI, SECURITY, abs } from "./content.mjs";
+import { SITE, FEATURES, FAQ, UI, SECURITY, TRANSPARENCY, abs } from "./content.mjs";
 import { GUIDES } from "./guides.mjs";
 
 export const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -10,6 +10,7 @@ export const paths = {
   home: { fr: SITE.app, en: `${SITE.app}en/` },
   faq: { fr: `${SITE.app}faq/`, en: `${SITE.app}en/faq/` },
   security: { fr: `${SITE.app}${SECURITY.slug.fr}/`, en: `${SITE.app}en/${SECURITY.slug.en}/` },
+  transparency: { fr: `${SITE.app}${TRANSPARENCY.slug.fr}/`, en: `${SITE.app}en/${TRANSPARENCY.slug.en}/` },
   guide: (g, l) => (l === "fr" ? `${SITE.app}${g.slug.fr}/` : `${SITE.app}en/${g.slug.en}/`),
   feature: (f, l) => (l === "fr" ? `${SITE.app}fonctionnalites/${f.slug.fr}/` : `${SITE.app}en/features/${f.slug.en}/`),
 };
@@ -18,7 +19,7 @@ const ctaHref = (f, l) => (f.id === "cli" ? SITE.npm : f.id === "extension" ? `$
 
 /** Every public page, for the sitemap and hreflang. */
 export function pages() {
-  const out = [{ key: "home", alt: paths.home }, { key: "faq", alt: paths.faq }, { key: "security", alt: paths.security }];
+  const out = [{ key: "home", alt: paths.home }, { key: "faq", alt: paths.faq }, { key: "security", alt: paths.security }, { key: "transparency", alt: paths.transparency }];
   for (const f of FEATURES) out.push({ key: `feature:${f.id}`, alt: { fr: paths.feature(f, "fr"), en: paths.feature(f, "en") } });
   for (const g of GUIDES) out.push({ key: `guide:${g.id}`, alt: { fr: paths.guide(g, "fr"), en: paths.guide(g, "en") } });
   return out;
@@ -175,12 +176,13 @@ export const STATIC_CSS = `.fy-static{font:16px/1.55 system-ui,-apple-system,"Se
 .fy-static ul{padding-left:1.2rem}.fy-static li{margin:.3rem 0}.fy-static .fy-cta{display:inline-block;margin:.8rem 0;padding:.6rem 1.1rem;border-radius:999px;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600}
 .fy-static table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.95rem}.fy-static th,.fy-static td{border:1px solid #cbd5e1;padding:.45rem .6rem;text-align:left;vertical-align:top}
 .fy-static nav{font-size:.9rem;display:flex;gap:1rem;flex-wrap:wrap}.fy-static footer{margin-top:2.5rem;font-size:.85rem;color:#475569}
-@media (prefers-color-scheme:dark){.fy-static{color:#e2e8f0}.fy-static a{color:#a5b4fc}.fy-static footer{color:#94a3b8}}`;
+.fy-static h3{font-size:1rem;margin:1rem 0 .3rem;color:#334155}.fy-static .fy-transparency{border-top:1px solid #e2e8f0;margin-top:1.4rem}
+@media (prefers-color-scheme:dark){.fy-static{color:#e2e8f0}.fy-static a{color:#a5b4fc}.fy-static footer{color:#94a3b8}.fy-static h3{color:#cbd5e1}.fy-static .fy-transparency{border-top-color:#1e293b}.fy-static th,.fy-static td{border-color:#334155}}`;
 
 function footer(l, alt) {
   const t = UI[l];
   const o = l === "fr" ? "en" : "fr";
-  return `<footer><p><a href="${alt[o]}" hreflang="${o}" lang="${o}">${t.other}</a> · <a href="${SITE.repo}">${t.source} (GitHub, MIT)</a> · <a href="${SITE.npm}">npm</a> · <a href="${paths.security[l]}">${SECURITY[l].h1}</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://geoking2104.github.io/autonymous.me/" target="_blank" rel="noopener">autonymous.me</a></p><p>${t.legal}</p></footer>`;
+  return `<footer><p><a href="${alt[o]}" hreflang="${o}" lang="${o}">${t.other}</a> · <a href="${SITE.repo}">${t.source} (GitHub, MIT)</a> · <a href="${SITE.npm}">npm</a> · <a href="${paths.security[l]}">${SECURITY[l].h1}</a> · <a href="${paths.transparency[l]}">${TRANSPARENCY[l].h1}</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://geoking2104.github.io/autonymous.me/" target="_blank" rel="noopener">autonymous.me</a></p><p>${t.legal}</p></footer>`;
 }
 
 /** Prerendered home content (also the body of /app/en/). React replaces it on mount. */
@@ -248,9 +250,37 @@ ${footer(l, paths.security)}
 </main>`;
 }
 
+export function transparencyBody(l) {
+  const t = UI[l];
+  const d = TRANSPARENCY[l];
+  const li = (arr) => `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+  const secs = d.services
+    .map((svc) => `<section class="fy-transparency"><h2>${esc(svc.name)}</h2>
+<h3>${esc(d.labels.sees)}</h3>${li(svc.sees)}
+<h3>${esc(d.labels.notSees)}</h3>${li(svc.notSees)}
+<h3>${esc(d.labels.stored)}</h3>${li(svc.stored)}</section>`)
+    .join("\n");
+  return `<main class="fy-static" data-page="transparency">
+<nav><a href="${paths.home[l]}">← ${t.home}</a><a href="${paths.security[l]}">${esc(SECURITY[l].h1)}</a><a href="${paths.faq[l]}">${t.faq}</a></nav>
+<h1>${esc(d.h1)}</h1>
+<p>${esc(d.lead)}</p>
+${secs}
+${li(d.outro)}
+<p><small>${t.updated} ${SITE.updated}</small></p>
+${footer(l, paths.transparency)}
+</main>`;
+}
+
+export function transparencyJsonLd(l) {
+  return { "@context": "https://schema.org", "@type": "TechArticle", headline: TRANSPARENCY[l].h1, description: TRANSPARENCY[l].description, inLanguage: l, url: abs(paths.transparency[l]), dateModified: SITE.updated, about: { "@id": abs(SITE.app) }, publisher: organization };
+}
+
 export function securityJsonLd(l) {
   return { "@context": "https://schema.org", "@type": "TechArticle", headline: SECURITY[l].h1, description: SECURITY[l].description, inLanguage: l, url: abs(paths.security[l]), dateModified: SITE.updated, about: { "@id": abs(SITE.app) }, publisher: organization };
 }
+
+/** Standalone static pages only (not the app shell): follow the OS theme, dark background included. */
+const STATIC_PAGE_CSS = `:root{color-scheme:light dark}@media (prefers-color-scheme:dark){body{background:#0b1020}}`;
 
 /** A complete static page (feature, FAQ, EN home). */
 export function staticPage({ l, title, description, alt, canonical, jsonld, body, analytics = "" }) {
@@ -262,7 +292,7 @@ export function staticPage({ l, title, description, alt, canonical, jsonld, body
     <title>${esc(title)}</title>
     ${headTags({ l, title, description, alt, canonical, jsonld })}
     <link rel="icon" type="image/svg+xml" href="${SITE.app}icons/icon.svg" />
-    <style>${STATIC_CSS}</style>${analytics ? `\n    ${analytics}` : ""}
+    <style>${STATIC_CSS}${STATIC_PAGE_CSS}</style>${analytics ? `\n    ${analytics}` : ""}
   </head>
   <body>
 ${body}
@@ -281,6 +311,7 @@ export function staticPages({ analytics = "" } = {}) {
   });
   for (const l of LANGS) {
     out[rel(paths.security[l])] = staticPage({ l, title: SECURITY[l].title, description: SECURITY[l].description, alt: paths.security, canonical: paths.security[l], jsonld: [securityJsonLd(l), breadcrumbJsonLd(l, SECURITY[l].h1, paths.security[l])], body: securityBody(l), analytics });
+    out[rel(paths.transparency[l])] = staticPage({ l, title: TRANSPARENCY[l].title, description: TRANSPARENCY[l].description, alt: paths.transparency, canonical: paths.transparency[l], jsonld: [transparencyJsonLd(l), breadcrumbJsonLd(l, TRANSPARENCY[l].h1, paths.transparency[l])], body: transparencyBody(l), analytics });
     out[rel(paths.faq[l])] = staticPage({ l, title: UI[l].faqTitle, description: UI[l].faqDescription, alt: paths.faq, canonical: paths.faq[l], jsonld: [faqJsonLd(l), breadcrumbJsonLd(l, UI[l].faq, paths.faq[l])], body: faqBody(l), analytics });
     for (const f of FEATURES) {
       const alt = { fr: paths.feature(f, "fr"), en: paths.feature(f, "en") };
@@ -362,6 +393,7 @@ ${GUIDES.map((g) => `- [${g.en.h1}](${abs(paths.guide(g, "en"))}): ${g.en.descri
 - MCP Registry: \`io.github.Geoking2104/filenymous\` (server metadata: ${SITE.repo}/blob/main/cli/server.json). Agents guide: ${abs(paths.guide(GUIDES[2], "en"))}
 - [Source code (GitHub)](${SITE.repo})
 - [Security model](${abs(paths.security.en)})
+- [Transparency: what servers see, per service](${abs(paths.transparency.en)})
 - [Full text for LLMs](${abs("/llms-full.txt")})
 
 ## Optional

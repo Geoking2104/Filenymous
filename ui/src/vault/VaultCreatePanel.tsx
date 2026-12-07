@@ -1,3 +1,4 @@
+import { CopiedLinkWarning, PasswordCopy } from "../components/ShareSafety";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLeaveGuard } from "../home/confirmLeave";
@@ -21,6 +22,8 @@ export default function VaultCreatePanel() {
   const [error, setError] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  /** FR-05.2: the password stays copyable on its own (second channel) until "another secret". */
+  const [pwToCopy, setPwToCopy] = useState("");
   // A typed secret, or a link shown only once, would be lost by closing.
   useLeaveGuard(!!link || text.length > 0);
   const bytes = new TextEncoder().encode(text).byteLength;
@@ -47,6 +50,7 @@ export default function VaultCreatePanel() {
       const url = buildSecretLink(baseUrl(), id, sealed.key);
       setLink(url);
       setText("");
+      setPwToCopy(password);
       setPassword("");
       void copy(url);
     } catch (err) {
@@ -66,9 +70,11 @@ export default function VaultCreatePanel() {
             {copied ? `✓ ${t("common.copied")}` : t("vault.copy")}
           </button>
         </div>
+        <CopiedLinkWarning show />
+        <PasswordCopy password={pwToCopy} />
         <p className="v3-muted">{mode === "once" ? t("vault.createdOnce") : t("vault.createdTtl", { count: hours })}</p>
         <p className="v3-footnote">{t("vault.securityNote")}</p>
-        <button type="button" className="v3-btn-ghost" onClick={() => setLink(null)}>
+        <button type="button" className="v3-btn-ghost" onClick={() => { setLink(null); setPwToCopy(""); }}>
           {t("vault.another")}
         </button>
       </div>

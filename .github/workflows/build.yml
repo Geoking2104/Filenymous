@@ -187,7 +187,7 @@ jobs:
         run: npm run build -- --base=/app/
         working-directory: ui
       - name: Wall, home, Document and SEO unit tests
-        run: npx vitest run src/wall/ src/home/ src/safe/ src/document/ src/messenger/ src/i18n/copy.test.ts src/seo.test.ts src/p2p/ src/holochain/runtime.test.ts
+        run: npx vitest run src/wall/ src/home/ src/safe/ src/document/ src/messenger/ src/i18n/copy.test.ts src/seo.test.ts src/p2p/ src/protocol/ src/holochain/runtime.test.ts
         working-directory: ui
 
   document-e2e:
@@ -208,6 +208,12 @@ jobs:
         working-directory: ui
       - name: Document editor, PDF tools, Pages panel and messenger drawer (browser)
         run: npx playwright test e2e/document.spec.ts e2e/document-editor.spec.ts e2e/document-persistence.spec.ts e2e/messenger.spec.ts --reporter=line
+        working-directory: ui
+      - name: Install relay dependencies (local p2p-signal for safety / transfer specs)
+        run: npm ci --no-audit --no-fund
+        working-directory: p2p-signal
+      - name: Safety UX, integrity and receipts (browser, local relay)
+        run: npx playwright test e2e/safety-ux.spec.ts --reporter=line
         working-directory: ui
       - name: Upload Playwright results
         if: failure()

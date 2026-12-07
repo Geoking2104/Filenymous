@@ -13,7 +13,7 @@ describe("SEO / agent discoverability output", () => {
   it("sitemap lists absolute public URLs only: no fragment, no query, reciprocal hreflang", () => {
     const xml: string = seo.sitemapXml();
     const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-    expect(locs.length).toBe(2 * (3 + FEATURES.length + GUIDES.length));
+    expect(locs.length).toBe(2 * (4 + FEATURES.length + GUIDES.length)); // home, FAQ, security, transparency
     expect(new Set(locs).size).toBe(locs.length);
     for (const u of urlsIn(xml).filter((u) => u.startsWith(ORIGIN))) {
       expect(u).not.toMatch(/[#?]/);
@@ -96,5 +96,54 @@ describe("static pages analytics", () => {
     expect(snip).toContain("/^#(s:|report|wall)/");
     const pages = seo.staticPages({ analytics: snip }) as Record<string, string>;
     for (const html of Object.values(pages)) expect(html).toContain(snip);
+  });
+});
+
+describe("transparency page and security.txt (FR-07)", () => {
+  it("renders FR + EN transparency pages, one section per service, linked from every footer", async () => {
+    // @ts-expect-error plain ESM module without types
+    const { TRANSPARENCY } = await import("../seo/content.mjs");
+    const pages = seo.staticPages() as Record<string, string>;
+    const fr = pages["transparence/index.html"];
+    const en = pages["en/transparency/index.html"];
+    expect(fr).toContain('<html lang="fr">');
+    expect(en).toContain('<html lang="en">');
+    for (const [html, l] of [[fr, "fr"], [en, "en"]] as const) {
+      const d = TRANSPARENCY[l];
+      expect((html.match(/class="fy-transparency"/g) ?? []).length).toBe(d.services.length);
+      expect(html).toContain(d.labels.sees);
+      expect(html).toContain(d.labels.notSees);
+    }
+    // Same services, same order in both languages.
+    expect(TRANSPARENCY.fr.services.length).toBe(TRANSPARENCY.en.services.length);
+    expect(fr).toContain("Ce que le serveur voit");
+    expect(fr).toContain("code court seul");
+    expect(pages["securite/index.html"]).toContain('href="/app/transparence/"');
+    expect(pages["en/security/index.html"]).toContain('href="/app/en/transparency/"');
+    expect(seo.sitemapXml()).toContain(`${ORIGIN}/app/transparence/`);
+  });
+
+  it("security.txt follows RFC 9116 and invents no PGP key", async () => {
+    // @ts-expect-error plain ESM module without types
+    const { securityTxt } = await import("../seo/content.mjs");
+    // @ts-expect-error plain ESM module without types
+    const { rootFiles } = await import("../seo/vite-plugin.mjs");
+    const txt: string = securityTxt(new Date("2026-12-07T10:00:00Z"));
+    expect(txt).toMatch(/^Contact: https:\/\/github\.com\/Geoking2104\/Filenymous\/security\/advisories\/new$/m);
+    expect(txt).toMatch(/^Expires: 2027-12-07T00:00:00Z$/m);
+    expect(txt).toMatch(/^Policy: https:\/\/github\.com\/Geoking2104\/Filenymous\/blob\/main\/SECURITY\.md$/m);
+    expect(txt).toMatch(/^Canonical: https:\/\/filenymous\.eu\/\.well-known\/security\.txt$/m);
+    expect(txt).not.toMatch(/^Encryption:/m);
+    expect(txt).toContain("PLACEHOLDER");
+    expect(Object.keys(rootFiles())).toContain(".well-known/security.txt");
+  });
+});
+
+describe("docs/TRANSPARENCY.md", () => {
+  it("is in sync with ui/seo/content.mjs (run node ui/scripts/gen-transparency-doc.mjs)", async () => {
+    // @ts-expect-error plain ESM module without types
+    const { transparencyMarkdown } = await import("../scripts/gen-transparency-doc.mjs");
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(`${process.cwd()}/../docs/TRANSPARENCY.md`, "utf8")).toBe(transparencyMarkdown());
   });
 });

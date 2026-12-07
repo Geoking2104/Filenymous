@@ -8,6 +8,8 @@ import ExpiryCountdown from "./ExpiryCountdown";
 import { formatBytes } from "../ux-v3/types";
 import { describeDevice } from "./device";
 import PigeonFlight from "../home/PigeonFlight";
+import Fingerprint, { useShareFingerprint } from "../components/Fingerprint";
+import { CopiedLinkWarning, PasswordCopy } from "../components/ShareSafety";
 
 interface Props {
   files: File[];
@@ -34,6 +36,7 @@ export default function P2PSendPanel({ files, message, password, stream, expires
   const [state, setState] = useState<SenderState | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copyWarn, setCopyWarn] = useState(false);
   const senderRef = useRef<P2PSender | null>(null);
 
   useEffect(() => {
@@ -57,6 +60,7 @@ export default function P2PSendPanel({ files, message, password, stream, expires
   };
 
   const link = useMemo(() => (state ? buildShareLink(shareBaseUrl(), state.code, state.secret, state.expires) : ""), [state?.code, state?.secret, state?.expires]);
+  const fingerprint = useShareFingerprint(state?.code, state?.secret, state?.expires);
   const pct = state && state.totalBytes ? Math.min(100, Math.round((state.confirmedBytes / state.totalBytes) * 100)) : 0;
   const reasonText = (reason?: string) => {
     switch (reason) {
@@ -86,7 +90,9 @@ export default function P2PSendPanel({ files, message, password, stream, expires
     try {
       await navigator.clipboard.writeText(link);
       setCopied(true);
+      setCopyWarn(true);
       setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopyWarn(false), 12_000);
     } catch {
       /* ignore */
     }
@@ -163,10 +169,13 @@ export default function P2PSendPanel({ files, message, password, stream, expires
           </div>
           <div className="v3-link-row">
             <input readOnly data-testid="p2p-link" aria-label={t("p2p.linkLabel")} value={link} onFocus={(e) => e.currentTarget.select()} />
-            <button type="button" className="v3-copy-btn" onClick={copy}>
-              {copied ? `✓ ${t("common.copied")}` : t("common.copy")}
+            <button type="button" className="v3-copy-btn" data-testid="copy-link" onClick={copy}>
+              {copied ? `✓ ${t("common.copied")}` : password ? t("common.copyLink") : t("common.copy")}
             </button>
           </div>
+          <CopiedLinkWarning show={copyWarn} />
+          {password && <PasswordCopy password={password} />}
+          <Fingerprint fp={fingerprint} role="sender" />
           {typeof navigator.share === "function" && (
             <button type="button" className="v3-btn-ghost" onClick={share} style={{ marginBottom: ".6rem" }}>
               {t("p2p.shareNative")}
