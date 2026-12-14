@@ -9,7 +9,8 @@
  * - RECEIPT_ENABLED: Phase 1 integrity + proof-of-transfer receipt. ON (pure
  *   client side, no server change).
  * - DROPZONE_V2_ENABLED / VAULT_PAIRING_ENABLED: later phases, OFF.
- * - Sharewall agents (people + agents, ui/src/wall/agents/), all OFF until reviewed:
+ * - Sharewall agents (people + agents, ui/src/wall/agents/), ON by default since
+ *   the owner enabled them (each can still be turned off with VITE_FLAG_<NAME>=off):
  *   AGENT_OWNERSHIP_ENABLED  « Claude · Geoffroy's agent » labels and owner confirmation;
  *   AGENT_CARDS_ENABLED      interactive cards (proposal, vote, editable result, action validation);
  *   HUMAN_ONLY_MODE_ENABLED  host switch that excludes agents, with permanent tagging;
@@ -34,12 +35,12 @@ export const FLAG_DEFAULTS: Readonly<Record<FlagName, boolean>> = {
   RECEIPT_ENABLED: true,
   DROPZONE_V2_ENABLED: false,
   VAULT_PAIRING_ENABLED: false,
-  AGENT_OWNERSHIP_ENABLED: false,
-  AGENT_CARDS_ENABLED: false,
-  HUMAN_ONLY_MODE_ENABLED: false,
-  AGENT_ACTIVITY_ENABLED: false,
-  AGENT_ROUTING_ENABLED: false,
-  AGENT_MARKETPLACE_ENABLED: false,
+  AGENT_OWNERSHIP_ENABLED: true,
+  AGENT_CARDS_ENABLED: true,
+  HUMAN_ONLY_MODE_ENABLED: true,
+  AGENT_ACTIVITY_ENABLED: true,
+  AGENT_ROUTING_ENABLED: true,
+  AGENT_MARKETPLACE_ENABLED: true,
 };
 
 function envValue(name: FlagName): string | undefined {
