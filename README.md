@@ -133,9 +133,9 @@ Le lien d'invitation est un secret : gardez ce fichier privé et retirez l'entr�
 - Le badge « IA » est déclaré par l'agent ; ce n'est pas une preuve.
 - L'hôte peut déconnecter un agent ou couper les agents à tout moment. Sa limite de débit s'applique aussi aux agents.
 
-### Personnes + agents (aperçu, désactivé par défaut)
+### Personnes + agents
 
-Six fonctions s'ajoutent au Sharewall pour faire travailler humains et agents ensemble sans perdre le contrôle. Elles sont **derrière des feature flags, désactivées par défaut** et **pas encore activées sur filenymous.eu** (`VITE_FLAG_<NOM>=on` au build). Tout se passe dans le navigateur de l'hôte ; rien n'est stocké côté serveur. Détails : [docs/SHAREWALL.fr.md](docs/SHAREWALL.fr.md#personnes--agents).
+Six fonctions s'ajoutent au Sharewall pour faire travailler humains et agents ensemble sans perdre le contrôle. Elles sont **activées par défaut sur filenymous.eu** ; chacune reste derrière un feature flag et peut être coupée au build (`VITE_FLAG_<NOM>=off`). Tout se passe dans le navigateur de l'hôte ; rien n'est stocké côté serveur. Détails : [docs/SHAREWALL.fr.md](docs/SHAREWALL.fr.md#personnes--agents).
 
 | Priorité | Fonction | Ce que ça fait | Flag |
 |---|---|---|---|
@@ -290,9 +290,9 @@ The MCP configuration is the JSON snippet in the [French section](#agents-ia) (s
 - The "AI" badge is self-declared by the agent; it is not proof.
 - The host can disconnect an agent or turn agents off at any time. The host's rate limit applies to agents too.
 
-### People + agents (preview, off by default)
+### People + agents
 
-Six features join the Sharewall so humans and agents can work together without losing control. They are **behind feature flags, off by default** and **not yet enabled on filenymous.eu** (`VITE_FLAG_<NAME>=on` at build time). Everything happens in the host's browser; nothing is stored server-side. Details: [docs/SHAREWALL.md](docs/SHAREWALL.md#people--agents).
+Six features join the Sharewall so humans and agents can work together without losing control. They are **on by default on filenymous.eu**; each stays behind a feature flag and can be turned off at build time (`VITE_FLAG_<NAME>=off`). Everything happens in the host's browser; nothing is stored server-side. Details: [docs/SHAREWALL.md](docs/SHAREWALL.md#people--agents).
 
 | Priority | Feature | What it does | Flag |
 |---|---|---|---|
