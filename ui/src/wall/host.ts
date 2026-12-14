@@ -56,6 +56,10 @@ import {
 import { WallSignalClient, type WallJoin } from "./signal";
 import { THREAD_KEEP, ThreadBoard, type Thread, type ThreadMsg } from "./threads";
 import { SEARCH_K_DEFAULT, rankDocs, type SearchDoc, type SemanticRanker } from "./wallsearch";
+import { HumanOnlyLedger, type HumanOnlyState } from "./agents/humanOnly";
+import { CardBoard, type Card, type CardAct, type CardKind } from "./agents/cards";
+import { FEAT_AGENTS } from "./collab";
+import { MAX_OWNER, cleanIdentityField, type AgentIdentity } from "./agents/identity";
 
 export const MAX_PEERS = 8;
 export const HOST_LABEL = "host";
@@ -86,8 +90,12 @@ export interface HostState {
   tasks: Task[];
   /** Bumped on every whiteboard change (elements: boardElements()). */
   boardRev: number;
-  /** Agents waiting for the host's approval (they see nothing meanwhile). */
-  pendingAgents: Array<{ label: string; name: string }>;
+  /** Agents waiting for approval (they see nothing meanwhile), with their self-declared identity. */
+  pendingAgents: Array<{ label: string; name: string } & AgentIdentity>;
+  /** Human-only mode (agents excluded; see agents/humanOnly.ts). */
+  humanOnly: HumanOnlyState;
+  /** Interactive cards (host-authoritative; see agents/cards.ts). */
+  cards: Card[];
   /** Context packs: agent label → ids (posts, notes, tasks) the host shared with it. */
   packs: Record<string, string[]>;
   /** Private agent-to-agent threads (the host routes and sees them). */
@@ -167,6 +175,12 @@ export interface WallHostOptions {
   ranker?: SemanticRanker | null;
   /** Open agent-to-agent threads without asking (CLI host). Browser hosts approve each one. */
   autoApproveThreads?: boolean;
+  /**
+   * People + agents features (ui/src/wall/agents), all off by default (the
+   * browser host turns them on from the feature flags). When off, the host
+   * refuses the matching messages.
+   */
+  agentFeatures?: { cards?: boolean; humanOnly?: boolean; activity?: boolean; routing?: boolean };
 }
 
 /**
@@ -197,6 +211,9 @@ export class WallHost {
   private searchLimit = new RateLimiter(6, 1 / 5);
   private threads = new ThreadBoard();
   private threadLimit = new RateLimiter(LIMITS.chat.capacity, LIMITS.chat.perSecond);
+  private ho = new HumanOnlyLedger();
+  private cardBoard = new CardBoard();
+  private activityLimit = new RateLimiter(10, 2);
   private self: Member;
   state: HostState;
 
@@ -230,6 +247,8 @@ export class WallHost {
       packs: {},
       threads: [],
       threadMsgs: {},
+      humanOnly: { on: false },
+      cards: [],
     };
   }
 
@@ -350,6 +369,8 @@ export class WallHost {
   private sees(p: Peer, e: { id: string; by: string; mentions?: string[]; replyTo?: string; owner?: string | null }): boolean {
     const m = p.member;
     if (!m?.agent) return true;
+    // Human-only entries never reach an agent, now or later.
+    if (this.ho.isPrivate(e.id)) return false;
     return visibleTo(m.label, m.scope, this.packs.get(m.label) ?? new Set(), e, this.byOf);
   }
 
@@ -360,6 +381,8 @@ export class WallHost {
     if (note) return this.sees(p, note);
     const task = this.taskBoard.get(id);
     if (task) return this.sees(p, task);
+    const card = this.cardBoard.get(id);
+    if (card) return this.sees(p, card);
     return false;
   }
 
@@ -371,7 +394,10 @@ export class WallHost {
    */
   private deliver(p: Peer, msg: WallMessage) {
     if ((msg.t === "task" || msg.t === "task-gone" || msg.t === "board") && p.feat < 2) return;
+    if ((msg.t === "card" || msg.t === "card-gone" || msg.t === "human-only") && p.feat < FEAT_AGENTS) return;
     if (msg.t === "board" && p.member?.agent) return;
+    // Human-only mode: an agent gets nothing but the content-free on/off notice.
+    if (p.member?.agent && this.ho.active && msg.t !== "human-only") return;
     if (!p.member?.agent) return void this.sendControl(p, msg);
     const show = (id: string, visible: boolean, gone: WallMessage) => {
       if (visible) {
@@ -387,9 +413,12 @@ export class WallHost {
         return show(msg.note.id, this.sees(p, msg.note), { t: "snote-gone", id: msg.note.id });
       case "task":
         return show(msg.task.id, this.sees(p, msg.task), { t: "task-gone", id: msg.task.id });
+      case "card":
+        return show(msg.card.id, this.sees(p, msg.card), { t: "card-gone", id: msg.card.id });
       case "unpost":
       case "snote-gone":
       case "task-gone":
+      case "card-gone":
         if (p.seen.delete(msg.id)) void this.sendControl(p, msg);
         return;
       case "snote-lock-by":
@@ -419,9 +448,12 @@ export class WallHost {
   searchDocs(p: Peer | null): SearchDoc[] {
     const m = p?.member;
     const wide = !m?.agent || !m.scope?.limited || !!m.scope.search;
-    const ok = (e: { id: string; by: string; mentions?: string[]; replyTo?: string; owner?: string | null }) => !p || this.sees(p, e) || wide;
+    // Human-only entries are never searchable by an agent (not even as snippets), and nothing is while the mode is on.
+    if (m?.agent && this.ho.active) return [];
+    const ok = (e: { id: string; by: string; mentions?: string[]; replyTo?: string; owner?: string | null }) => !p || (!!m?.agent && this.ho.isPrivate(e.id) ? false : this.sees(p, e) || wide);
     const docs: SearchDoc[] = [];
     for (const post of this.state.posts) {
+      if (m?.agent && this.ho.isPrivate(post.id)) continue;
       if (post.kind === "note") {
         if (p && m?.agent && !(scopeAllows(m.scope, "secrets") && this.sees(p, post))) continue;
         if (post.text) docs.push({ id: post.id, kind: "note", by: post.by, at: post.at, text: post.text });
@@ -531,6 +563,7 @@ export class WallHost {
     for (const post of this.state.posts) if (this.sees(p, post) !== p.seen.has(post.id)) this.deliver(p, { t: "post", post });
     for (const note of this.board.list()) if (this.sees(p, note) !== p.seen.has(note.id)) this.deliver(p, { t: "snote", note });
     for (const task of this.taskBoard.list()) if (this.sees(p, task) !== p.seen.has(task.id)) this.deliver(p, { t: "task", task });
+    for (const card of this.cardBoard.list()) if (this.sees(p, card) !== p.seen.has(card.id)) this.deliver(p, { t: "card", card });
   }
 
   private notify(peer: Peer | null, code: string, retryMs?: number) {
@@ -556,6 +589,7 @@ export class WallHost {
       this.boardLimit.forget(peer.label);
       this.searchLimit.forget(peer.label);
       this.threadLimit.forget(peer.label);
+      this.activityLimit.forget(peer.label);
       for (const t of this.threads.closeAllOf(peer.label)) this.publishThread(t);
       for (const id of this.board.releaseAll(peer.label)) this.publishLock(id, null);
     }
@@ -693,11 +727,16 @@ export class WallHost {
     const label = peer.label!;
     peer.feat = msg.feat ?? 1;
     const member: Member = { label, name: msg.name || label, agent: msg.agent, host: false, hand: false, media: msg.media };
+    if (msg.agent) {
+      if (msg.model) member.model = msg.model;
+      if (msg.owner) member.owner = msg.owner;
+      if (msg.role) member.role = msg.role;
+    }
     if (msg.agent && !this.opts.autoApproveAgents) {
       // The host approves each agent and picks its scope; meanwhile it sees nothing.
       peer.pending = member;
       void this.sendControl(peer, this.welcome(label, true));
-      this.update({ pendingAgents: [...this.state.pendingAgents, { label, name: member.name }] });
+      this.update({ pendingAgents: [...this.state.pendingAgents, { label, name: member.name, ...(member.model ? { model: member.model } : {}), ...(member.owner ? { owner: member.owner } : {}), ...(member.role ? { role: member.role } : {}) }] });
       peer.approvalTimer = setTimeout(() => this.peers.get(peerId) === peer && peer.pending && this.kick(label), APPROVAL_TIMEOUT_MS);
       return;
     }
@@ -726,6 +765,14 @@ export class WallHost {
     if (rewelcome || !peer.pending) void this.sendControl(peer, this.welcome(member.label, false));
     peer.pending = undefined;
     peer.seen.clear();
+    if (peer.feat >= FEAT_AGENTS && this.ho.active) void this.sendControl(peer, { t: "human-only", on: true });
+    this.replay(peer);
+    this.refreshMembers();
+    if (member.media) for (const pub of this.pubs.values()) if (pub.announced) void this.openDown(peer, pub);
+  }
+
+  /** Sends the whole wall to one member (filtered by deliver() for agents). */
+  private replay(peer: Peer) {
     // Posts go one by one so no single message hits the DataChannel size limit.
     for (const post of this.state.posts) this.deliver(peer, { t: "post", post });
     if (this.state.pinned) this.deliver(peer, { t: "pin", id: this.state.pinned });
@@ -736,19 +783,30 @@ export class WallHost {
     }
     for (const task of this.taskBoard.list()) this.deliver(peer, { t: "task", task });
     for (const els of boardBatches(this.wb.list())) this.deliver(peer, { t: "board", els });
+    for (const card of this.cardBoard.list()) this.deliver(peer, { t: "card", card });
     void this.sendControl(peer, this.liveMsg(this.state.live));
-    this.refreshMembers();
-    if (member.media) for (const pub of this.pubs.values()) if (pub.announced) void this.openDown(peer, pub);
   }
 
   // ---- agent approval, scopes and context packs (host only) ----
 
-  approveAgent(label: string, scope: AgentScope) {
+  /**
+   * Admits a pending agent with a scope. `owner` (browser host): the human the
+   * host says this agent works for; it replaces the self-declared owner and is
+   * shown as confirmed. An empty string clears it.
+   */
+  approveAgent(label: string, scope: AgentScope, owner?: string) {
     const found = Array.from(this.peers.values()).find((p) => p.label === label && p.pending);
     if (!found || this.done) return;
     if (found.approvalTimer) clearTimeout(found.approvalTimer);
     this.update({ pendingAgents: this.state.pendingAgents.filter((a) => a.label !== label) });
-    this.join(found, { ...found.pending!, scope: { ...scope } }, true);
+    const member: Member = { ...found.pending!, scope: { ...scope } };
+    if (owner !== undefined) {
+      const o = cleanIdentityField(owner, MAX_OWNER);
+      delete member.owner;
+      delete member.ownerConfirmed;
+      if (o) Object.assign(member, { owner: o, ownerConfirmed: true });
+    }
+    this.join(found, member, true);
   }
 
   refuseAgent(label: string) {
@@ -767,6 +825,7 @@ export class WallHost {
   /** Adds or removes an entry (post, note or task id) from an agent's context pack. */
   shareWithAgent(label: string, id: string, on: boolean) {
     if (this.done) return;
+    if (on && this.ho.isPrivate(id)) return this.notify(null, "human-only-private");
     const set = new Set(this.packs.get(label) ?? []);
     if (on) set.add(id);
     else set.delete(id);
@@ -784,6 +843,7 @@ export class WallHost {
       case "task-new": case "task-set": case "task-del":
       case "hand": case "burst": case "live-start": case "board-op":
       case "thread-open": case "thread-say": case "thread-close":
+      case "card-new": case "card-act":
         return "post";
       case "get": {
         const post = this.findPost(msg.id);
@@ -798,15 +858,22 @@ export class WallHost {
   private agentMay(peer: Peer, msg: WallMessage): boolean {
     const m = peer.member;
     if (!m?.agent) return true;
+    if (this.ho.active && msg.t !== "bye") {
+      this.notify(peer, "human-only");
+      if (msg.t === "put") void this.sendControl(peer, { t: "put-fail", uid: msg.uid, reason: "human-only" });
+      if (msg.t === "get") void this.sendControl(peer, { t: "get-fail", rid: msg.rid, reason: peer.feat >= 2 ? "denied" : "gone" });
+      if (msg.t === "search") void this.sendControl(peer, { t: "search-fail", rid: msg.rid, reason: "denied" });
+      return false;
+    }
     if (msg.t === "board-op") return false; // agents don't use the whiteboard
     if (msg.t === "typing") return scopeAllows(m.scope, "post");
     const need = this.need(msg);
     const shared = this.packs.get(m.label);
     // A file or secret the host explicitly shared with this agent may be fetched.
-    const grantedByPack = msg.t === "get" && !!shared?.has(msg.id);
+    const grantedByPack = msg.t === "get" && !!shared?.has(msg.id) && !this.ho.isPrivate(msg.id);
     let ok = grantedByPack || scopeAllows(m.scope, need);
     const target = "id" in msg && typeof msg.id === "string" ? msg.id : undefined;
-    if (ok && target && msg.t !== "task-new" && (msg.t === "get" || msg.t === "react" || msg.t === "vote" || msg.t === "poll-close" || msg.t === "remove" || msg.t.startsWith("snote-") || msg.t.startsWith("task-"))) {
+    if (ok && target && msg.t !== "task-new" && (msg.t === "get" || msg.t === "react" || msg.t === "vote" || msg.t === "poll-close" || msg.t === "remove" || msg.t.startsWith("snote-") || msg.t.startsWith("task-") || msg.t === "card-act")) {
       ok = this.seesId(peer, target);
     }
     if (ok) return true;
@@ -831,6 +898,9 @@ export class WallHost {
         return this.threadClose(label, msg.id);
       case "thread":
       case "thread-msg":
+      case "card":
+      case "card-gone":
+      case "human-only":
         return;
       case "put": {
         if (!this.chatLimit.take(label)) {
@@ -904,7 +974,39 @@ export class WallHost {
         if (!text || limited(this.chatLimit)) return;
         const replyTo = msg.replyTo && this.findPost(msg.replyTo) ? msg.replyTo : undefined;
         const mentions = extractMentions(text, this.state.members);
-        this.upsert({ id: randomPostId("m"), kind: "msg", by: label, at: Date.now(), text, ...(replyTo ? { replyTo } : {}), ...(mentions.length ? { mentions } : {}), reactions: {} });
+        // Local routing (agents/routing.ts): the sender kept the suggestion, so the
+        // agent is added to the mentions. Only to an agent member, never in human-only mode.
+        const routedTo = msg.to && this.opts.agentFeatures?.routing && !this.ho.active && !mentions.includes(msg.to) && this.state.members.some((m) => m.label === msg.to && m.agent) ? msg.to : undefined;
+        if (routedTo && mentions.length < 16) mentions.push(routedTo);
+        this.upsert({ id: randomPostId("m"), kind: "msg", by: label, at: Date.now(), text, ...(replyTo ? { replyTo } : {}), ...(mentions.length ? { mentions } : {}), ...(routedTo ? { routed: true as const } : {}), reactions: {} });
+        return;
+      }
+      case "card-new": {
+        if (!this.opts.agentFeatures?.cards) return this.notify(peer, "unsupported");
+        if (limited(this.chatLimit)) return;
+        const r = this.cardBoard.create(label, msg.kind, msg.title, msg.body, msg.options);
+        if (typeof r === "string") return this.notify(peer, `card-${r}`);
+        this.ho.touch(r.id);
+        this.publishCard(r);
+        return;
+      }
+      case "card-act": {
+        if (!this.opts.agentFeatures?.cards) return this.notify(peer, "unsupported");
+        if (limited(this.reactLimit)) return;
+        // Agents may propose, never decide: every act is a human's click.
+        const human = peer ? !peer.member?.agent : !this.self.agent;
+        const r = this.cardBoard.act(label, human, msg.id, msg.act, { option: msg.option, text: msg.text });
+        if (typeof r === "string") return this.notify(peer, `card-${r}`);
+        if (msg.act === "edit") this.ho.touch(r.id);
+        this.publishCard(r);
+        return;
+      }
+      case "activity": {
+        if (!this.opts.agentFeatures?.activity || !peer?.member?.agent) return;
+        if (!this.activityLimit.take(label)) return;
+        const { activityNote: _old, ...rest } = peer.member;
+        peer.member = { ...rest, activity: msg.state, activityAt: Date.now(), ...(msg.note ? { activityNote: msg.note } : {}) };
+        this.refreshMembers();
         return;
       }
       case "poll": {
@@ -1006,6 +1108,7 @@ export class WallHost {
         if (msg.owner && !this.state.members.some((m) => m.label === msg.owner)) return this.notify(peer, "task-bad-owner");
         const r = this.taskBoard.create(label, msg.kind, msg.text, msg.owner, Date.now(), msg.state);
         if (typeof r === "string") return this.taskFail(peer, r);
+        this.ho.touch(r.id);
         this.publishTask(r);
         return;
       }
@@ -1014,6 +1117,7 @@ export class WallHost {
         if (msg.owner && !this.state.members.some((m) => m.label === msg.owner)) return this.notify(peer, "task-bad-owner");
         const r = this.taskBoard.update(label, msg.id, { done: msg.done, owner: msg.owner, text: msg.text, state: msg.state, note: msg.note, result: msg.result }, !peer);
         if (typeof r === "string") return this.taskFail(peer, r);
+        if (msg.text !== undefined || msg.note !== undefined) this.ho.touch(r.id);
         this.publishTask(r);
         return;
       }
@@ -1054,6 +1158,49 @@ export class WallHost {
     this.emit({ type: "task", task });
   }
 
+  private publishCard(card: Card) {
+    this.update({ cards: this.cardBoard.list() });
+    this.broadcast({ t: "card", card });
+    this.emit({ type: "card", card });
+  }
+
+  // ---- people + agents: host's own actions ----
+
+  /**
+   * Human-only mode (browser host only; a host that is itself an agent can't
+   * exclude itself). Turning it off replays to each agent what it may see,
+   * which never includes what was created or edited while it was on.
+   */
+  setHumanOnly(on: boolean): boolean {
+    if (this.done || this.self.agent || !this.opts.agentFeatures?.humanOnly) return false;
+    if (!this.ho.set(on)) return false;
+    this.update({ humanOnly: this.ho.snapshot });
+    this.broadcast({ t: "human-only", on });
+    this.emit({ type: "human-only", on });
+    if (!on) {
+      for (const [, p] of this.members()) {
+        if (!p.member?.agent) continue;
+        this.replay(p);
+        this.resync(p);
+        void this.sendControl(p, { t: "members", members: this.state.members });
+      }
+    }
+    return true;
+  }
+
+  /** Whether an entry was created or edited during human-only mode. */
+  isHumanOnly(id: string): boolean {
+    return this.ho.isPrivate(id);
+  }
+
+  createCard(kind: CardKind, title: string, body: string, options?: string[]) {
+    this.apply(HOST_LABEL, null, { t: "card-new", kind, title, body, ...(options ? { options } : {}) });
+  }
+
+  actCard(id: string, act: CardAct, arg: { option?: number; text?: string } = {}) {
+    this.apply(HOST_LABEL, null, { t: "card-act", id, act, ...(arg.option !== undefined ? { option: arg.option } : {}), ...(arg.text !== undefined ? { text: arg.text } : {}) });
+  }
+
   // ---- checklist / decisions: host's own actions (never rate limited) ----
   addTask(kind: TaskKind, text: string, owner: string | null = null, state?: "submitted") {
     this.apply(HOST_LABEL, null, { t: "task-new", kind, text, owner, ...(state ? { state } : {}) });
@@ -1075,6 +1222,8 @@ export class WallHost {
   }
 
   private publishNote(note: SharedNote, overwrote?: string) {
+    // Created or edited during human-only mode: hidden from agents for good.
+    this.ho.touch(note.id);
     this.update({ notes: this.board.list(), ...(overwrote === HOST_LABEL ? { noteOverwrite: { id: note.id, by: note.editedBy, at: Date.now() } } : {}) });
     this.broadcast({ t: "snote", note, ...(overwrote ? { overwrote } : {}) });
     this.emit({ type: "note", note, ...(overwrote ? { overwrote } : {}) });
@@ -1114,6 +1263,11 @@ export class WallHost {
   }
 
   private upsert(post: Post) {
+    // Created during human-only mode: tagged for good (agents/humanOnly.ts).
+    if (this.ho.active && !this.findPost(post.id)) {
+      post = { ...post, ho: true };
+      this.ho.touch(post.id);
+    }
     const posts = [...this.state.posts];
     const i = posts.findIndex((p) => p.id === post.id);
     const update = i >= 0;
@@ -1290,8 +1444,13 @@ export class WallHost {
 
   // ---- host-side actions ---------------------------------------------------
 
-  say(text: string, replyTo?: string) {
-    this.apply(HOST_LABEL, null, { t: "say", text, ...(replyTo ? { replyTo } : {}) });
+  say(text: string, replyTo?: string, to?: string) {
+    this.apply(HOST_LABEL, null, { t: "say", text, ...(replyTo ? { replyTo } : {}), ...(to ? { to } : {}) });
+  }
+
+  /** The on-device model when the host turned it on (local routing fallback), else null. */
+  semanticRanker(): SemanticRanker | null {
+    return this.opts.ranker ?? null;
   }
 
   react(id: string, emoji: string) {

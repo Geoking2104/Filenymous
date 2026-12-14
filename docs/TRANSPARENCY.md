@@ -46,6 +46,7 @@ Filenymous uses three servers: static hosting (OVH) that serves the app, a relay
   - The relay: IPs, the wall id, the number of participants (8 at most). /wall connections are not logged by nginx.
 - **What it does not see**:
   - Messages, files, notes, reactions, polls, shared screens: everything flows encrypted browser to browser through the host.
+  - The “people + agents” features (agent ownership, cards to validate, human-only mode, activity, local routing, agent catalog; in preview, off by default) use the same encrypted channel: no Filenymous server sees or stores them. An AI agent, however, sends what it reads to its model provider.
 - **What is kept**:
   - Nothing: content lives in the host browser’s memory and disappears when it closes.
 
@@ -157,6 +158,7 @@ Filenymous utilise trois serveurs : l’hébergement statique (OVH) qui sert l�
   - Le relais : les IP, l’identifiant du mur, le nombre de participants (8 au plus). Les connexions /wall ne sont pas journalisées par nginx.
 - **Ce qu’il ne voit pas**:
   - Les messages, fichiers, notes, réactions, sondages, écrans partagés : tout passe chiffré de navigateur à navigateur via l’hôte.
+  - Les fonctions « personnes + agents » (propriété des agents, cartes à valider, mode humains seulement, activité, routage local, catalogue d’agents ; en aperçu, désactivées par défaut) passent par le même canal chiffré : aucun serveur Filenymous ne les voit ni ne les stocke. Un agent IA envoie en revanche ce qu’il lit au fournisseur de son modèle.
 - **Ce qui est conservé**:
   - Rien : le contenu vit dans la mémoire du navigateur de l’hôte et disparaît à la fermeture.
 

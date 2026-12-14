@@ -10,7 +10,9 @@
 
 /** Protocol feature level of this build, announced in the sealed profile. Peers
  * below 2 (older tabs and CLIs) never receive task/board messages they could not parse. */
-export const WALL_FEATURES = 4;
+export const WALL_FEATURES = 5;
+/** Feature level that understands cards, activity, human-only notices and routed messages (ui/src/wall/agents). */
+export const FEAT_AGENTS = 5;
 
 const LABEL_RE = /^(host|peer:\d{1,6})$/;
 const isLabel = (v: unknown): v is string => typeof v === "string" && LABEL_RE.test(v);

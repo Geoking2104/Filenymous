@@ -9,14 +9,37 @@
  * - RECEIPT_ENABLED: Phase 1 integrity + proof-of-transfer receipt. ON (pure
  *   client side, no server change).
  * - DROPZONE_V2_ENABLED / VAULT_PAIRING_ENABLED: later phases, OFF.
+ * - Sharewall agents (people + agents, ui/src/wall/agents/), all OFF until reviewed:
+ *   AGENT_OWNERSHIP_ENABLED  « Claude · Geoffroy's agent » labels and owner confirmation;
+ *   AGENT_CARDS_ENABLED      interactive cards (proposal, vote, editable result, action validation);
+ *   HUMAN_ONLY_MODE_ENABLED  host switch that excludes agents, with permanent tagging;
+ *   AGENT_ACTIVITY_ENABLED   reading / thinking / working / awaiting approval;
+ *   AGENT_ROUTING_ENABLED    local follow-up routing suggestion in the composer;
+ *   AGENT_MARKETPLACE_ENABLED catalog of specialised agent presets.
  */
-export type FlagName = "ASYNC_RELAY_ENABLED" | "RECEIPT_ENABLED" | "DROPZONE_V2_ENABLED" | "VAULT_PAIRING_ENABLED";
+export type FlagName =
+  | "ASYNC_RELAY_ENABLED"
+  | "RECEIPT_ENABLED"
+  | "DROPZONE_V2_ENABLED"
+  | "VAULT_PAIRING_ENABLED"
+  | "AGENT_OWNERSHIP_ENABLED"
+  | "AGENT_CARDS_ENABLED"
+  | "HUMAN_ONLY_MODE_ENABLED"
+  | "AGENT_ACTIVITY_ENABLED"
+  | "AGENT_ROUTING_ENABLED"
+  | "AGENT_MARKETPLACE_ENABLED";
 
 export const FLAG_DEFAULTS: Readonly<Record<FlagName, boolean>> = {
   ASYNC_RELAY_ENABLED: false,
   RECEIPT_ENABLED: true,
   DROPZONE_V2_ENABLED: false,
   VAULT_PAIRING_ENABLED: false,
+  AGENT_OWNERSHIP_ENABLED: false,
+  AGENT_CARDS_ENABLED: false,
+  HUMAN_ONLY_MODE_ENABLED: false,
+  AGENT_ACTIVITY_ENABLED: false,
+  AGENT_ROUTING_ENABLED: false,
+  AGENT_MARKETPLACE_ENABLED: false,
 };
 
 function envValue(name: FlagName): string | undefined {

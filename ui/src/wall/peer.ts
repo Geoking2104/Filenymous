@@ -12,6 +12,11 @@ import { isExpired, type WallParams } from "./link";
 import { MediaLink, stopStream } from "./live";
 import { MAX_TEXT_BYTES, WALL_CHUNK, admitItem, parseWallMessage, type ItemKind, type ItemMeta, type RtcMessage, type WallMessage } from "./model";
 import { WallSignalClient } from "./signal";
+import { FEAT_AGENTS } from "./collab";
+import { cleanIdentity } from "./agents/identity";
+import type { AgentRole } from "./agents/catalog";
+import type { Card, CardAct, CardKind } from "./agents/cards";
+import type { AgentActivity } from "./agents/activity";
 
 export type PeerStatus =
   | "connecting"
@@ -77,6 +82,10 @@ export interface PeerState {
   /** Private threads this agent is in (routed and seen by the host). */
   threads: Thread[];
   threadMsgs: Record<string, ThreadMsg[]>;
+  /** The host turned human-only mode on (agents get nothing meanwhile). */
+  humanOnly: boolean;
+  /** Interactive cards this member may see. */
+  cards: Card[];
   notice?: { code: string; at: number; retryMs?: number };
   error?: string;
 }
@@ -95,6 +104,10 @@ export interface WallPeerOptions {
   name?: string;
   /** Self-declared AI agent (CLI/MCP). */
   agent?: boolean;
+  /** Agents only, self-declared: model, owner and catalog role (« Claude · Geoffroy's agent »). */
+  model?: string;
+  owner?: string;
+  role?: AgentRole;
   /** This runtime can show/send live media (browser). */
   media?: boolean;
 }
@@ -162,7 +175,16 @@ export class WallPeer {
       hostFeat: 1,
       threads: [],
       threadMsgs: {},
+      humanOnly: false,
+      cards: [],
     };
+  }
+
+  /** Agents: the self-declared model / owner / role sent in the profile. */
+  private identity() {
+    if (!this.opts.agent) return {};
+    const { ownerConfirmed: _never, ...id } = cleanIdentity({ model: this.opts.model, owner: this.opts.owner, role: this.opts.role });
+    return id;
   }
 
   private board: BoardElement[] = [];
@@ -312,7 +334,7 @@ export class WallPeer {
         if (msg?.type !== "wall-ready" || !(await checkProof(keys.proof, msg.proof, `ready:${sid}`))) return this.lost(pc);
         this.pipe = new SealedPipe(keys.up, keys.down);
         // First sealed message: who we say we are (name, agent badge, media capability).
-        void this.sendControl({ t: "profile", name: this.name, agent: !!this.opts.agent, media: !!this.opts.media, feat: WALL_FEATURES });
+        void this.sendControl({ t: "profile", name: this.name, agent: !!this.opts.agent, media: !!this.opts.media, feat: WALL_FEATURES, ...this.identity() });
         return;
       }
       if (typeof data === "string") return this.lost(pc);
@@ -402,6 +424,8 @@ export class WallPeer {
           hostFeat: msg.feat ?? 1,
           threads: [],
           threadMsgs: {},
+          humanOnly: false,
+          cards: [],
         });
       case "thread": {
         const t = msg.thread;
@@ -485,6 +509,21 @@ export class WallPeer {
         return;
       case "settings":
         return this.update({ agents: msg.agents });
+      case "human-only":
+        this.update({ humanOnly: msg.on });
+        this.emit({ type: "human-only", on: msg.on });
+        return;
+      case "card": {
+        const cards = this.state.cards.filter((c) => c.id !== msg.card.id);
+        cards.push(msg.card);
+        this.update({ cards });
+        this.emit({ type: "card", card: msg.card });
+        return;
+      }
+      case "card-gone":
+        this.update({ cards: this.state.cards.filter((c) => c.id !== msg.id) });
+        this.emit({ type: "card-gone", id: msg.id });
+        return;
       case "typing-by":
         this.update({ typing: { ...this.state.typing, [msg.label]: Date.now() } });
         this.emit({ type: "typing", label: msg.label });
@@ -798,8 +837,29 @@ export class WallPeer {
     void this.sendControl({ t: "board-op", els }).catch(() => undefined);
   }
 
-  say(text: string, replyTo?: string): Promise<void> {
-    return this.sendControl({ t: "say", text, ...(replyTo ? { replyTo } : {}) });
+  /** `to`: an agent picked by local routing (sent only to hosts that understand it). */
+  say(text: string, replyTo?: string, to?: string): Promise<void> {
+    const routed = to && this.state.hostFeat >= FEAT_AGENTS ? { to } : {};
+    return this.sendControl({ t: "say", text, ...(replyTo ? { replyTo } : {}), ...routed });
+  }
+
+  private needAgents(what: string): Promise<never> | null {
+    return this.state.hostFeat < FEAT_AGENTS ? Promise.reject(new Error(`this wall's host does not support ${what} (older version)`)) : null;
+  }
+
+  /** Puts a card in front of the humans (agents: propose; humans: also vote / decide via actCard). */
+  createCard(kind: CardKind, title: string, body = "", options?: string[]): Promise<void> {
+    return this.needAgents("cards") ?? this.sendControl({ t: "card-new", kind, title, body, ...(options ? { options } : {}) });
+  }
+
+  /** A human's decision on a card (the host refuses it from an agent). */
+  actCard(id: string, act: CardAct, arg: { option?: number; text?: string } = {}): Promise<void> {
+    return this.needAgents("cards") ?? this.sendControl({ t: "card-act", id, act, ...(arg.option !== undefined ? { option: arg.option } : {}), ...(arg.text !== undefined ? { text: arg.text } : {}) });
+  }
+
+  /** Agents: reports what it is doing (reading / thinking / working / awaiting-approval / idle). */
+  setActivity(state: AgentActivity, note?: string): Promise<void> {
+    return this.needAgents("agent activity") ?? this.sendControl({ t: "activity", state, ...(note ? { note } : {}) });
   }
 
   react(id: string, emoji: string): Promise<void> {

@@ -173,7 +173,7 @@ export function headTags({ l, title, description, alt, canonical, jsonld = [] })
 
 export const STATIC_CSS = `.fy-static{font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0f172a;max-width:860px;margin:0 auto;padding:2rem 1.25rem 3rem}
 .fy-static a{color:#4f46e5}.fy-static h1{font-size:2rem;line-height:1.2;margin:.5rem 0}.fy-static h2{font-size:1.25rem;margin:1.8rem 0 .6rem}
-.fy-static ul{padding-left:1.2rem}.fy-static li{margin:.3rem 0}.fy-static .fy-cta{display:inline-block;margin:.8rem 0;padding:.6rem 1.1rem;border-radius:999px;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600}
+.fy-static ul{padding-left:1.2rem}.fy-static li{margin:.3rem 0}.fy-benefits dt{font-weight:700;margin-top:.7rem}.fy-benefits dd{margin:.15rem 0 0 0}.fy-benefits .fy-caveat{margin-top:1rem;padding:.7rem .9rem;border-left:3px solid #d97706;background:rgba(217,119,6,.08);border-radius:6px}.fy-static .fy-cta{display:inline-block;margin:.8rem 0;padding:.6rem 1.1rem;border-radius:999px;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600}
 .fy-static table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.95rem}.fy-static th,.fy-static td{border:1px solid #cbd5e1;padding:.45rem .6rem;text-align:left;vertical-align:top}
 .fy-static nav{font-size:.9rem;display:flex;gap:1rem;flex-wrap:wrap}.fy-static footer{margin-top:2.5rem;font-size:.85rem;color:#475569}
 .fy-static h3{font-size:1rem;margin:1rem 0 .3rem;color:#334155}.fy-static .fy-transparency{border-top:1px solid #e2e8f0;margin-top:1.4rem}
@@ -206,6 +206,16 @@ ${footer(l, paths.home)}
 </main>`;
 }
 
+/** Detailed benefits section (Sharewall): headline, intro, items and an explicit caveat. */
+function benefitsBlock(b) {
+  return `<section class="fy-benefits" id="benefits">
+<h2>${esc(b.title)}</h2>
+<p>${esc(b.intro)}</p>
+<dl>${b.items.map((x) => `<dt>${esc(x.h)}</dt><dd>${esc(x.p)}</dd>`).join("")}</dl>
+<p class="fy-caveat"><strong>⚠</strong> ${esc(b.caveat)}</p>
+</section>`;
+}
+
 export function featureBody(f, l) {
   const t = UI[l];
   const d = f[l];
@@ -217,6 +227,7 @@ export function featureBody(f, l) {
 <h1>${esc(d.name)}</h1>
 <p>${esc(d.lead)}</p>
 <a class="fy-cta" href="${ctaHref(f, l)}">${esc(d.cta)}</a>
+${d.benefits ? benefitsBlock(d.benefits) : ""}
 <h2>${t.facts}</h2>${li(d.facts)}
 <h2>${t.limits}</h2>${li(d.limits)}
 <h2>${t.howto}</h2><ol>${d.howto.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>
@@ -406,7 +417,7 @@ ${GUIDES.map((g) => `- [${g.en.h1}](${abs(paths.guide(g, "en"))}): ${g.en.descri
 export function llmsFullTxt() {
   const sec = (f, l) => {
     const d = f[l];
-    return `### ${d.name}\nURL: ${abs(paths.feature(f, l))}\n\n${d.lead}\n\n${d.facts.map((x) => `- ${x}`).join("\n")}\n\n${UI[l].limits}:\n${d.limits.map((x) => `- ${x}`).join("\n")}\n\n${UI[l].howto}:\n${d.howto.map((x, i) => `${i + 1}. ${x}`).join("\n")}\n`;
+    return `### ${d.name}\nURL: ${abs(paths.feature(f, l))}\n\n${d.lead}\n\n${d.facts.map((x) => `- ${x}`).join("\n")}\n\n${d.benefits ? `${d.benefits.title}:\n${d.benefits.items.map((x) => `- ${x.h}: ${x.p}`).join("\n")}\n- ${d.benefits.caveat}\n\n` : ""}${UI[l].limits}:\n${d.limits.map((x) => `- ${x}`).join("\n")}\n\n${UI[l].howto}:\n${d.howto.map((x, i) => `${i + 1}. ${x}`).join("\n")}\n`;
   };
   return `# Filenymous — full reference for LLMs and AI agents
 Updated: ${SITE.updated} · App: ${abs(SITE.app)} · Source: ${SITE.repo} (MIT) · CLI: ${SITE.npm}

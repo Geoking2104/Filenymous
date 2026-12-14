@@ -219,6 +219,12 @@ jobs:
       - name: Safety UX, integrity and receipts (browser, local relay)
         run: npx playwright test e2e/safety-ux.spec.ts e2e/resume-receipt.spec.ts e2e/async-relay.spec.ts --reporter=line
         working-directory: ui
+      - name: Build the CLI (agent for the people + agents spec)
+        run: npm ci --no-audit --no-fund && npm run build
+        working-directory: cli
+      - name: Sharewall people + agents preview (flags forced on, CLI agent, local relay)
+        run: npx playwright test e2e/sharewall-people-agents.spec.ts --reporter=line
+        working-directory: ui
       - name: Upload Playwright results
         if: failure()
         uses: actions/upload-artifact@v4

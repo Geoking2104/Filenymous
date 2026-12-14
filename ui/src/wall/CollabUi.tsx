@@ -8,6 +8,9 @@ import { useTranslation } from "react-i18next";
 import { SCOPE_DEFAULT, TASK_TEXT_MAX, TERMINAL_STATES, scopeName, type AgentScope, type Task, type TaskKind } from "./collab";
 import type { Member } from "./feed";
 import { Hl } from "./MarkupUi";
+import { flag } from "../flags";
+import { OwnerField } from "./agents/AgentUi";
+import { agentTitle, type AgentIdentity } from "./agents/identity";
 
 type Patch = import("./collab").TaskPatch;
 
@@ -178,7 +181,9 @@ export function ScopeEditor({ value, onChange }: { value: AgentScope; onChange: 
   return <div className="sw-scope-editor" data-testid="wall-scope-editor">{(["post", "files", "secrets", "limited", "search"] as const).map(box)}</div>;
 }
 
-export function PendingAgents({ pending, onApprove, onRefuse }: { pending: Array<{ label: string; name: string }>; onApprove: (label: string, s: AgentScope) => void; onRefuse: (label: string) => void }) {
+type PendingAgent = { label: string; name: string } & AgentIdentity;
+
+export function PendingAgents({ pending, onApprove, onRefuse }: { pending: PendingAgent[]; onApprove: (label: string, s: AgentScope, owner?: string) => void; onRefuse: (label: string) => void }) {
   const { t } = useTranslation();
   if (!pending.length) return null;
   return (
@@ -192,17 +197,21 @@ export function PendingAgents({ pending, onApprove, onRefuse }: { pending: Array
   );
 }
 
-function PendingCard({ a, onApprove, onRefuse }: { a: { label: string; name: string }; onApprove: (label: string, s: AgentScope) => void; onRefuse: (label: string) => void }) {
-  const { t } = useTranslation();
+function PendingCard({ a, onApprove, onRefuse }: { a: PendingAgent; onApprove: (label: string, s: AgentScope, owner?: string) => void; onRefuse: (label: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const ownership = flag("AGENT_OWNERSHIP_ENABLED");
   const [scope, setScope] = useState<AgentScope>({ ...SCOPE_DEFAULT });
+  const [owner, setOwner] = useState(a.owner ?? "");
   return (
     <div className="sw-pending-card" data-testid="wall-agent-pending" data-label={a.label}>
       <p>
-        <strong>{a.name}</strong> {t("wall.scope.wantsToJoin")}
+        <strong>{ownership ? agentTitle({ ...a, agent: true }, i18n.language) : a.name}</strong> {t("wall.scope.wantsToJoin")}
+        {ownership && a.role && <span className="sw2-badge is-scope"> {t("wall.ak.role." + a.role)}</span>}
       </p>
+      {ownership && <OwnerField declared={a.owner} value={owner} onChange={setOwner} />}
       <ScopeEditor value={scope} onChange={setScope} />
       <div className="sw-pending-actions">
-        <button type="button" className="pz-btn" data-testid="wall-agent-approve" onClick={() => onApprove(a.label, scope)}>
+        <button type="button" className="pz-btn" data-testid="wall-agent-approve" onClick={() => (ownership ? onApprove(a.label, scope, owner) : onApprove(a.label, scope))}>
           {t("wall.scope.approve")}
         </button>
         <button type="button" className="pz-btn pz-btn-ghost" data-testid="wall-agent-refuse" onClick={() => onRefuse(a.label)}>

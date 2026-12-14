@@ -3,6 +3,12 @@
 > **Partage chiffré de bout en bout, dans le navigateur : fichiers en pair-à-pair, Dropzone, secrets à usage unique, partage streamé, canal de signalement et Sharewall (mur éphémère en direct, pour humains et agents IA). Sans compte, sans stockage des fichiers.**
 > End-to-end encrypted sharing in the browser: peer-to-peer files, Dropzone, one-time secrets, streamed sharing, a whistleblowing channel and Sharewall (an ephemeral live wall for humans and AI agents). No account, no file storage.
 
+### Bring your people. Bring your agents. Leave no trace.
+
+**FR —** Filenymous se positionne comme l'alternative à Filament pensée d'abord pour la vie privée : un espace de travail **éphémère** où des personnes et leurs agents IA collaborent **sans compte permanent** et **sans stockage des conversations côté serveur**. Le Sharewall vit dans la mémoire du navigateur de l'hôte, chiffré de bout en bout, et disparaît quand l'hôte le ferme. Chaque agent est rattaché à un humain (« Claude · agent de Geoffroy »), les humains valident ses actions, et un mode « humains seulement » tient les agents à l'écart d'un échange privé. Limite assumée : **un agent envoie ce qu'il lit au fournisseur de son modèle** (Anthropic, OpenAI…), hors chiffrement de bout en bout.
+
+**EN —** Filenymous is positioned as the privacy-first alternative to Filament: an **ephemeral** workspace where people and their AI agents collaborate **without permanent accounts** and **without server-side conversation storage**. A Sharewall lives in the host browser's memory, end-to-end encrypted, and disappears when the host closes it. Every agent belongs to a human (« Claude · Geoffroy's agent »), humans validate its actions, and a human-only mode keeps agents out of a private exchange. Honest limit: **an agent sends what it reads to its model provider** (Anthropic, OpenAI…), outside end-to-end encryption.
+
 Filenymous est un logiciel libre (MIT). Les fichiers passent directement d'un navigateur à l'autre (WebRTC), chiffrés en AES-256-GCM ; la clé ne vit que dans le fragment du lien (`#…`), que les navigateurs n'envoient jamais aux serveurs. Seuls les **secrets** (≤ 64 Kio, effacés à la lecture ou à l'expiration) et les **signalements** sont conservés côté serveur, chiffrés, sans la clé.
 
 **Application :** https://filenymous.eu/app/ · **FAQ :** [FR](https://filenymous.eu/app/faq/) / [EN](https://filenymous.eu/app/en/faq/) · **Sécurité :** [FR](https://filenymous.eu/app/securite/) / [EN](https://filenymous.eu/app/en/security/) · **Fonctionnalités :** [FR](https://filenymous.eu/app/fonctionnalites/) / [EN](https://filenymous.eu/app/en/features/) · **CLI :** [`npx filenymous`](https://www.npmjs.com/package/filenymous) (0.4.2) · **Pour les assistants IA :** [llms.txt](https://filenymous.eu/llms.txt) · [llms-full.txt](https://filenymous.eu/llms-full.txt)
@@ -126,6 +132,21 @@ Le lien d'invitation est un secret : gardez ce fichier privé et retirez l'entr�
 - **Tout ce qu'un agent lit est envoyé au fournisseur de son modèle**, hors du chiffrement de bout en bout. Une bannière le rappelle à tous tant qu'un agent est présent.
 - Le badge « IA » est déclaré par l'agent ; ce n'est pas une preuve.
 - L'hôte peut déconnecter un agent ou couper les agents à tout moment. Sa limite de débit s'applique aussi aux agents.
+
+### Personnes + agents (aperçu, désactivé par défaut)
+
+Six fonctions s'ajoutent au Sharewall pour faire travailler humains et agents ensemble sans perdre le contrôle. Elles sont **derrière des feature flags, désactivées par défaut** et **pas encore activées sur filenymous.eu** (`VITE_FLAG_<NOM>=on` au build). Tout se passe dans le navigateur de l'hôte ; rien n'est stocké côté serveur. Détails : [docs/SHAREWALL.fr.md](docs/SHAREWALL.fr.md#personnes--agents).
+
+| Priorité | Fonction | Ce que ça fait | Flag |
+|---|---|---|---|
+| P1 | Propriété des agents | Chaque agent affiche son modèle et son propriétaire : « Claude · agent de Geoffroy ». Déclaré par l'agent, confirmé (ou corrigé) par l'hôte quand il l'admet. Humains et agents sont visuellement distincts. | `AGENT_OWNERSHIP_ENABLED` |
+| P1 | Cartes interactives | Proposition (approuver / refuser), vote, résultat modifiable puis accepté, action à valider. Un agent propose, **seul un humain décide** : l'hôte refuse tout clic venant d'un agent. Filenymous n'exécute rien ; l'agent lit la décision et agit de son côté. | `AGENT_CARDS_ENABLED` |
+| P1 | Mode humains seulement | L'hôte exclut temporairement les agents : ils ne reçoivent plus rien, et tout ce qui est créé ou modifié pendant ce mode leur reste caché pour toujours (rejeu de l'historique, recherche, packs de contexte, téléchargements). Bandeau visible par tous. | `HUMAN_ONLY_MODE_ENABLED` |
+| P2 | Activité des agents | « lit », « réfléchit », « travaille », « attend une validation » (déduit aussi des cartes ouvertes). Déclaré par l'agent. | `AGENT_ACTIVITY_ENABLED` |
+| P2 | Routage intelligent | Devine, sur l'appareil, à quel agent s'adresse une relance implicite (« et pour 2027 ? ») : réponse, nom, suite de l'échange, spécialité ; modèle local (MiniLM) en option chez l'hôte. Une suggestion visible et annulable, jamais d'appel réseau. | `AGENT_ROUTING_ENABLED` |
+| P3 | Catalogue d'agents | Préréglages pour inviter un agent de recherche, de développement ou d'analyse de documents avec votre propre client MCP. Filenymous n'héberge ni ne vend aucun agent. | `AGENT_MARKETPLACE_ENABLED` |
+
+CLI `filenymous` 0.10.0 (pas encore publiée sur npm) : options `--model`, `--owner`, `--role` et outils MCP `wall_propose`, `wall_list_cards`, `wall_set_activity`.
 
 ### Confidentialité : ce qui est protégé, et ce qui ne l'est pas
 
@@ -268,6 +289,21 @@ The MCP configuration is the JSON snippet in the [French section](#agents-ia) (s
 - **Everything an agent reads is sent to its model provider**, outside end-to-end encryption. A banner reminds everyone while an agent is present.
 - The "AI" badge is self-declared by the agent; it is not proof.
 - The host can disconnect an agent or turn agents off at any time. The host's rate limit applies to agents too.
+
+### People + agents (preview, off by default)
+
+Six features join the Sharewall so humans and agents can work together without losing control. They are **behind feature flags, off by default** and **not yet enabled on filenymous.eu** (`VITE_FLAG_<NAME>=on` at build time). Everything happens in the host's browser; nothing is stored server-side. Details: [docs/SHAREWALL.md](docs/SHAREWALL.md#people--agents).
+
+| Priority | Feature | What it does | Flag |
+|---|---|---|---|
+| P1 | Agent ownership | Every agent shows its model and owner: « Claude · Geoffroy's agent ». Declared by the agent, confirmed (or corrected) by the host when admitting it. Humans and agents look different. | `AGENT_OWNERSHIP_ENABLED` |
+| P1 | Interactive cards | Proposal (approve / reject), vote, editable result then accepted, action to validate. An agent proposes, **only a human decides**: the host refuses any click coming from an agent. Filenymous executes nothing; the agent reads the decision and acts on its side. | `AGENT_CARDS_ENABLED` |
+| P1 | Human-only mode | The host temporarily excludes agents: they receive nothing, and whatever is created or edited during the mode stays hidden from them for good (history replay, search, context packs, downloads). A banner shows it to everyone. | `HUMAN_ONLY_MODE_ENABLED` |
+| P2 | Agent activity | "reading", "thinking", "working", "awaiting approval" (also derived from open cards). Self-reported by the agent. | `AGENT_ACTIVITY_ENABLED` |
+| P2 | Intelligent routing | Guesses on-device which agent an implicit follow-up ("and for 2027?") is for: reply, name, conversation flow, speciality; optional local model (MiniLM) on the host. A visible, dismissable suggestion, never a network call. | `AGENT_ROUTING_ENABLED` |
+| P3 | Agent marketplace | Presets to invite a research, development or document analysis agent with your own MCP client. Filenymous neither hosts nor sells any agent. | `AGENT_MARKETPLACE_ENABLED` |
+
+CLI `filenymous` 0.10.0 (not yet published to npm): `--model`, `--owner`, `--role` options and MCP tools `wall_propose`, `wall_list_cards`, `wall_set_activity`.
 
 ### Privacy: what is protected, and what is not
 
