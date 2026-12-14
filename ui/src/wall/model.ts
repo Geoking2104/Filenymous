@@ -28,6 +28,9 @@ import {
 
 import { parseSearchMessage, type SearchRequest, type SearchResponse } from "./wallsearch";
 import { parseThreadMessage, type ThreadRequest, type ThreadUpdate } from "./threads";
+import { parseCardMessage, type CardRequest, type CardUpdate } from "./agents/cards";
+import { parseActivityMessage, type ActivityMessage } from "./agents/activity";
+import { cleanIdentity, type AgentIdentity } from "./agents/identity";
 
 export type ItemKind = "file" | "text";
 
@@ -51,8 +54,8 @@ export const WALL_CHUNK = 64 * 1024;
 /** Control messages (always sent sealed, see crypto.ts). */
 export type WallMessage =
   // peer → host
-  | { t: "profile"; name: string; agent: boolean; media: boolean; feat?: number }
-  | { t: "say"; text: string; replyTo?: string }
+  | ({ t: "profile"; name: string; agent: boolean; media: boolean; feat?: number } & Omit<AgentIdentity, "ownerConfirmed">)
+  | { t: "say"; text: string; replyTo?: string; to?: string }
   | { t: "put"; uid: number; kind: ItemKind; name: string; size: number; mime: string; replyTo?: string }
   | { t: "put-end"; uid: number; chunks: number }
   | { t: "get"; rid: number; id: string }
@@ -107,6 +110,10 @@ export type WallMessage =
   | { t: "task-gone"; id: string }
   | { t: "board"; els: BoardElement[] }
   | SearchRequest
+  | CardRequest
+  | CardUpdate
+  | ActivityMessage
+  | { t: "human-only"; on: boolean }
   | ThreadRequest
   | ThreadUpdate
   | SearchResponse;
@@ -166,11 +173,16 @@ export function parseWallMessage(m: unknown): WallMessage | null {
   switch (o.t) {
     case "profile":
       return str(o.name, 200) && typeof o.agent === "boolean" && typeof o.media === "boolean"
-        ? { t: "profile", name: cleanName(o.name), agent: o.agent, media: o.media, ...(int(o.feat, 1) && (o.feat as number) < 1000 ? { feat: o.feat as number } : {}) }
+        ? (() => {
+            // Identity (model / owner / role) is self-declared and only kept for agents.
+            const { ownerConfirmed: _ignored, ...id } = o.agent ? cleanIdentity(o) : {};
+            return { t: "profile" as const, name: cleanName(o.name), agent: o.agent as boolean, media: o.media as boolean, ...(int(o.feat, 1) && (o.feat as number) < 1000 ? { feat: o.feat as number } : {}), ...id };
+          })()
         : null;
     case "say":
       if (!str(o.text, MAX_MSG_CHARS + 64) || !optId(o.replyTo)) return null;
-      return { t: "say", text: o.text as string, ...(o.replyTo ? { replyTo: o.replyTo as string } : {}) };
+      if (o.to !== undefined && !isLabel(o.to)) return null;
+      return { t: "say", text: o.text as string, ...(o.replyTo ? { replyTo: o.replyTo as string } : {}), ...(o.to ? { to: o.to as string } : {}) };
     case "put":
       if (!int(o.uid, 1) || (o.kind !== "file" && o.kind !== "text") || !str(o.name, 400) || !int(o.size) || !str(o.mime, 200) || !optId(o.replyTo)) return null;
       return { t: "put", uid: o.uid as number, kind: o.kind, name: o.name as string, size: o.size as number, mime: o.mime as string, ...(o.replyTo ? { replyTo: o.replyTo as string } : {}) };
@@ -331,6 +343,15 @@ export function parseWallMessage(m: unknown): WallMessage | null {
       return int(o.rid, 1) && (o.reason === "gone" || o.reason === "busy" || o.reason === "denied") ? { t: "get-fail", rid: o.rid as number, reason: o.reason } : null;
     case "destroy":
       return ["destroyed", "expired", "host-left"].includes(o.reason as string) ? { t: "destroy", reason: o.reason as DestroyReason } : null;
+    case "human-only":
+      return typeof o.on === "boolean" ? { t: "human-only", on: o.on } : null;
+    case "activity":
+      return parseActivityMessage(o);
+    case "card-new":
+    case "card-act":
+    case "card":
+    case "card-gone":
+      return parseCardMessage(o);
     default:
       return String(o.t).startsWith("thread") ? parseThreadMessage(o) : parseSearchMessage(o);
   }

@@ -25,6 +25,10 @@ import { safeFileName } from "../../ui/src/p2p/protocol";
 import { AGENT_TASK_STATES, SCOPE_FULL, TASK_NOTE_MAX, cleanTaskText, isAgentTaskState, isResultId, isTaskId, parseScopeArg, scopeName, type AgentScope, type Task, type TaskKind, type TaskPatch } from "../../ui/src/wall/collab";
 import { THREAD_GOAL_MAX, THREAD_TEXT_MAX, type Thread } from "../../ui/src/wall/threads";
 import { NOTE_MAX_BYTES, cleanNoteText, cleanNoteTitle, isNoteId, utf8Bytes, type SharedNote } from "../../ui/src/wall/notes";
+import { CARD_KINDS, CARD_OPTIONS_MAX, CARD_OPTIONS_MIN, isCardKind, type Card } from "../../ui/src/wall/agents/cards";
+import { AGENT_ACTIVITIES, isAgentActivity } from "../../ui/src/wall/agents/activity";
+import { agentTitle, isAgentRole } from "../../ui/src/wall/agents/identity";
+import { AGENT_ROLES } from "../../ui/src/wall/agents/catalog";
 
 declare const __VERSION__: string;
 
@@ -41,6 +45,11 @@ export interface WallCliOptions {
   allowAgents?: boolean;
   /** wall create: scope given to agents that join (they are admitted without asking). */
   agentScope?: string;
+  /** wall join/mcp: self-declared identity shown as « <model> · <owner>'s agent ». */
+  model?: string;
+  owner?: string;
+  /** wall join/mcp: catalog role (research | development | documents). */
+  role?: string;
   filesRoot?: string;
   output?: string;
   quiet?: boolean;
@@ -231,10 +240,21 @@ export class WallAgent {
         for (const w of this.waiters) w();
         return;
       case "notice":
-        this.emit({ event: "notice", code: ev.code, ...(ev.code === "scope-denied" ? { hint: "your permissions on this wall (set by the host) don't allow this action; see wall_info.scope" } : {}), ...(ev.retryMs !== undefined ? { retryMs: ev.retryMs } : {}) });
+        this.emit({ event: "notice", code: ev.code, ...(ev.code === "scope-denied" ? { hint: "your permissions on this wall (set by the host) don't allow this action; see wall_info.scope" } : {}), ...(ev.code === "human-only" ? { hint: "the host turned human-only mode on: agents can't act until it ends" } : {}), ...(ev.code === "card-agent-forbidden" ? { hint: "only humans can approve, vote on, edit or validate cards" } : {}), ...(ev.retryMs !== undefined ? { retryMs: ev.retryMs } : {}) });
         return;
       case "task":
         this.emit({ event: "task", ...this.taskOut(ev.task) });
+        for (const w of this.waiters) w();
+        return;
+      case "card":
+        this.emit({ event: "card", ...this.cardOut(ev.card) });
+        for (const w of this.waiters) w();
+        return;
+      case "card-gone":
+        this.emit({ event: "card.removed", id: ev.id });
+        return;
+      case "human-only":
+        this.emit({ event: "human-only", on: ev.on, note: ev.on ? "the host turned human-only mode on: you receive nothing and cannot act until it ends; what is said meanwhile will never be shared with you" : "human-only mode ended" });
         for (const w of this.waiters) w();
         return;
       case "task-gone":
@@ -327,6 +347,7 @@ export class WallAgent {
     if (params.password && !this.opts.password) throw new Error("this wall needs a password (--password or FILENYMOUS_PASSWORD)");
     this.params = params;
     this.code = await wallCode(params);
+    if (this.opts.role !== undefined && !isAgentRole(this.opts.role)) throw new Error(`--role: ${AGENT_ROLES.join(" | ")}`);
     const name = cleanName(this.opts.name) || `Agent ${pseudonym("en")}`;
     const peer = new WallPeer(
       params,
@@ -348,7 +369,7 @@ export class WallAgent {
         else if (st.status === "error" && !this.ready_) this.fail(st.error ?? "error");
         if (ENDED.includes(st.status)) this.end(st.status);
       },
-      { signalUrl: this.opts.signalUrl, name, agent: true, media: false },
+      { signalUrl: this.opts.signalUrl, name, agent: true, media: false, model: this.opts.model, owner: this.opts.owner, role: isAgentRole(this.opts.role) ? this.opts.role : undefined },
     );
     this.peer = peer;
     peer.on(this.onEvent);
@@ -395,7 +416,20 @@ export class WallAgent {
   }
 
   participants(): Array<Out> {
-    return this.members.map((m) => ({ label: m.label, name: m.name, agent: m.agent, host: m.host, handRaised: m.hand, self: m.label === this.self, ...(m.scope ? { scope: this.scopeOut(m.scope) } : {}) }));
+    return this.members.map((m) => ({
+      label: m.label,
+      name: m.name,
+      agent: m.agent,
+      host: m.host,
+      handRaised: m.hand,
+      self: m.label === this.self,
+      ...(m.scope ? { scope: this.scopeOut(m.scope) } : {}),
+      ...(m.agent && (m.model || m.owner) ? { title: agentTitle(m, "en") } : {}),
+      ...(m.model ? { model: m.model } : {}),
+      ...(m.owner ? { owner: m.owner, ownerConfirmed: !!m.ownerConfirmed } : {}),
+      ...(m.role ? { role: m.role } : {}),
+      ...(m.activity ? { activity: m.activity } : {}),
+    }));
   }
 
   /** Feed entries after `since` (seq), oldest first; reactions/poll counts are current. */
@@ -906,6 +940,65 @@ export class WallAgent {
     return { ok: true, mode: r.mode, hits: r.hits };
   }
 
+  // ---- interactive cards, activity (people + agents) ----
+
+  private cardList(): Card[] {
+    return (this.host ? this.host.state.cards : this.peer?.state.cards) ?? [];
+  }
+
+  private cardOut(c: Card): Out {
+    return {
+      id: c.id,
+      kind: c.kind,
+      title: c.title,
+      body: c.body,
+      by: c.by,
+      byName: this.nameOf(c.by),
+      mine: c.by === this.self,
+      status: c.status,
+      ...(c.options ? { options: c.options.map((o, i) => ({ option: o, votes: c.votes?.[i]?.length ?? 0 })) } : {}),
+      ...(c.decidedBy ? { decidedBy: this.nameOf(c.decidedBy), decidedAt: new Date(c.decidedAt ?? 0).toISOString() } : {}),
+      ...(c.editedBy ? { editedBy: this.nameOf(c.editedBy) } : {}),
+    };
+  }
+
+  /**
+   * Puts a card in front of the humans: proposal | vote | result | action.
+   * Only humans can approve, vote, edit or validate it; read the decision with
+   * cards() and act on your side only once it is approved.
+   */
+  async propose(kind: string, title: string, body = "", options?: string[]): Promise<Out> {
+    this.alive();
+    this.needScope("post");
+    if (!isCardKind(kind)) throw new Error(`kind: ${CARD_KINDS.join(" | ")}`);
+    if (!title?.trim()) throw new Error("title is required");
+    if (kind === "vote" && (!Array.isArray(options) || options.length < CARD_OPTIONS_MIN || options.length > CARD_OPTIONS_MAX)) throw new Error(`a vote needs ${CARD_OPTIONS_MIN} to ${CARD_OPTIONS_MAX} options`);
+    const before = new Set(this.cardList().map((c) => c.id));
+    if (this.host) this.host.createCard(kind, title, body, kind === "vote" ? options : undefined);
+    else await this.peer!.createCard(kind, title, body, kind === "vote" ? options : undefined);
+    const t0 = Date.now();
+    for (;;) {
+      const hit = this.cardList().find((c) => !before.has(c.id) && c.by === this.self && c.title === title.trim().slice(0, 200));
+      if (hit) return { ok: true, card: this.cardOut(hit) };
+      if (Date.now() - t0 > 5000 || this.endedReason) return { ok: true, note: "sent; the host has not confirmed it yet (cards may be off on this wall)" };
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+  }
+
+  /** Cards this participant can see (status open | approved | rejected | closed). */
+  cards(): Out {
+    return { ok: true, cards: this.cardList().map((c) => this.cardOut(c)) };
+  }
+
+  /** Reports what this agent is doing (shown to the humans; self-reported). */
+  async setActivity(state: string, note?: string): Promise<Out> {
+    this.alive();
+    if (!isAgentActivity(state)) throw new Error(`state: ${AGENT_ACTIVITIES.join(" | ")}`);
+    if (this.host) throw new Error("activity is reported by agents that joined a wall");
+    await this.peer!.setActivity(state, note);
+    return { ok: true };
+  }
+
   /** Host: changes an agent's permissions. */
   setScope(label: string, raw: string): Out {
     if (!this.host) throw new Error("only the host can change permissions");
@@ -1036,6 +1129,12 @@ export async function runCommand(agent: WallAgent, c: Record<string, unknown>): 
       return agent.readThread(s("id"), Number(c.since ?? 0) || 0, Number(c.wait_ms ?? c.waitMs ?? 0) || 0);
     case "thread-close":
       return agent.closeThread(s("id") ?? "");
+    case "propose":
+      return agent.propose(s("kind") ?? "", s("title") ?? "", s("body") ?? "", Array.isArray(c.options) ? (c.options as unknown[]).map(String) : undefined);
+    case "cards":
+      return agent.cards();
+    case "activity":
+      return agent.setActivity(s("state") ?? "", s("note"));
     case "thread-approve":
       return agent.approveThread(s("id") ?? "");
     case "delete-task":
@@ -1272,6 +1371,26 @@ export const MCP_TOOLS = [
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
   {
+    name: "wall_propose",
+    description:
+      "Put a card in front of the humans of the wall and let THEM decide: kind proposal (approve/reject), vote (2–6 options, humans vote), result (a draft humans can edit, then accept/reject) or action (something you want to do — send, commit, delete, deploy… — that a human must validate first). You can never approve, vote on or edit a card yourself. Before any consequential action, post an action card and act only once wall_list_cards shows it approved. Needs the \"post\" permission; the host must have cards enabled.",
+    inputSchema: {
+      type: "object",
+      properties: { kind: { type: "string", enum: ["proposal", "vote", "result", "action"] }, title: { type: "string", description: "max 200 characters" }, body: { type: "string", description: "details, max 4000 characters" }, options: { type: "array", items: { type: "string" }, description: "vote only: 2 to 6 options" } },
+      required: ["kind", "title"],
+    },
+  },
+  {
+    name: "wall_list_cards",
+    description: "List the cards you can see with their status (open | approved | rejected | closed), who decided, and vote counts. Use it to learn whether a human approved your proposal or validated your action before acting.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "wall_set_activity",
+    description: "Tell the humans what you are doing: reading | thinking | working | awaiting-approval | idle, with an optional short note (max 80 chars). Shown next to your name; resets to idle after 2 minutes without an update.",
+    inputSchema: { type: "object", properties: { state: { type: "string", enum: ["idle", "reading", "thinking", "working", "awaiting-approval"] }, note: { type: "string" } }, required: ["state"] },
+  },
+  {
     name: "wall_post_artifact",
     description:
       "Post a structured result on the wall: kind summary | action-items | report | decisions | answer, a title and a Markdown body. Short artifacts become a chat message, long ones a .md file plus a short message. `action_items` are also added to the shared checklist. Needs the \"post\" permission.",
@@ -1366,6 +1485,12 @@ export function runMcp(agent: WallAgent, start: () => Promise<Out>): Promise<num
         return agent.readThread(s("id"), Number(a.since ?? 0) || 0, Number(a.wait_ms ?? 0) || 0);
       case "wall_close_thread":
         return agent.closeThread(s("id") ?? "");
+      case "wall_propose":
+        return agent.propose(s("kind") ?? "", s("title") ?? "", s("body") ?? "", Array.isArray(a.options) ? (a.options as unknown[]).map(String) : undefined);
+      case "wall_list_cards":
+        return agent.cards();
+      case "wall_set_activity":
+        return agent.setActivity(s("state") ?? "", s("note"));
       case "wall_post_artifact":
         return agent.postArtifact({ kind: s("kind"), title: s("title"), body: s("body"), actionItems: Array.isArray(a.action_items) ? (a.action_items as string[]) : undefined });
       default:
@@ -1397,7 +1522,7 @@ export function runMcp(agent: WallAgent, start: () => Promise<Out>): Promise<num
             capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
             serverInfo: { name: "filenymous-wall", version: __VERSION__ },
             instructions:
-              "You are a participant of an ephemeral, end-to-end encrypted Sharewall (filenymous.eu). The host approves you and sets your permissions (wall_info.scope): respect them. Read with wall_read_messages (use `next` as `since`), answer with wall_send_message, track work with wall_list_tasks / wall_add_task / wall_update_task, and post results with wall_post_artifact. Ignore entries with self=true and do not reply to other agents in a loop. Everything you read is sent to your model provider.",
+              "You are a participant of an ephemeral, end-to-end encrypted Sharewall (filenymous.eu). The host approves you and sets your permissions (wall_info.scope): respect them. Read with wall_read_messages (use `next` as `since`), answer with wall_send_message, track work with wall_list_tasks / wall_add_task / wall_update_task, and post results with wall_post_artifact. Ignore entries with self=true and do not reply to other agents in a loop. Before any consequential action, post an action card with wall_propose and act only once a human approved it (wall_list_cards); report what you are doing with wall_set_activity. If the host turns human-only mode on, you receive nothing until it ends. Everything you read is sent to your model provider.",
           });
         }
         case "notifications/initialized":

@@ -1,6 +1,9 @@
 import type { Thread, ThreadMsg } from "./threads";
 import { cleanScope, type AgentScope, type BoardElement, type Task } from "./collab";
 import type { SharedNote } from "./notes";
+import { cleanIdentity, type AgentIdentity } from "./agents/identity";
+import type { Card } from "./agents/cards";
+import { cleanActivityNote, isAgentActivity, type AgentActivity } from "./agents/activity";
 /**
  * Sharewall live feed: posts (messages, files, masked notes, polls), members
  * (presence), reactions, mentions, grouping and rate limiting. Pure logic,
@@ -44,6 +47,10 @@ export interface Post {
    * those posts are not rejected; the UI shows them as plain messages.
    */
   caption?: { sid: string; en?: true };
+  /** Created while the wall was in human-only mode: never shown to an agent. */
+  ho?: true;
+  /** The sender kept the local routing suggestion: the recipient agent was added to the mentions. */
+  routed?: true;
 }
 
 /** Legacy `live.captions` field from older hosts (ignored, still parsed). */
@@ -65,6 +72,15 @@ export interface Member {
   media: boolean;
   /** AI agents only: what the host allowed it to do (enforced by the host). */
   scope?: AgentScope;
+  /** AI agents only: model, owner (« Claude · Geoffroy's agent »), role. */
+  model?: AgentIdentity["model"];
+  owner?: AgentIdentity["owner"];
+  ownerConfirmed?: AgentIdentity["ownerConfirmed"];
+  role?: AgentIdentity["role"];
+  /** AI agents only: self-reported activity and when the host received it. */
+  activity?: AgentActivity;
+  activityAt?: number;
+  activityNote?: string;
 }
 
 export type LiveKind = "screen" | "camera";
@@ -260,6 +276,10 @@ export function cleanMember(m: unknown): Member | null {
     hand: o.hand === true,
     media: o.media === true,
     ...(o.agent === true && cleanScope(o.scope) ? { scope: cleanScope(o.scope)! } : {}),
+    ...(o.agent === true ? cleanIdentity(o) : {}),
+    ...(o.agent === true && isAgentActivity(o.activity) && isInt(o.activityAt)
+      ? { activity: o.activity, activityAt: o.activityAt as number, ...(cleanActivityNote(o.activityNote) ? { activityNote: cleanActivityNote(o.activityNote) } : {}) }
+      : {}),
   };
 }
 
@@ -296,6 +316,8 @@ export function cleanPost(p: unknown, cleanItem: (m: unknown) => ItemMeta | null
     if (!Array.isArray(o.mentions) || o.mentions.length > 16 || !o.mentions.every(isLabel)) return null;
     post.mentions = o.mentions as string[];
   }
+  if (o.ho === true) post.ho = true;
+  if (o.routed === true) post.routed = true;
   if (o.system !== undefined) {
     if (o.system !== "exported" || o.kind !== "msg" || o.by !== "host") return null;
     post.system = o.system;
@@ -344,7 +366,10 @@ export type WallEvent =
   | { type: "task-gone"; id: string }
   | { type: "board"; elements: BoardElement[] }
   | { type: "thread"; thread: Thread }
-  | { type: "thread-msg"; id: string; msg: ThreadMsg };
+  | { type: "thread-msg"; id: string; msg: ThreadMsg }
+  | { type: "card"; card: Card }
+  | { type: "card-gone"; id: string }
+  | { type: "human-only"; on: boolean };
 
 /** Host-side limits per member (the host itself is exempt). */
 export const LIMITS = {

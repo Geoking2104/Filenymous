@@ -1242,6 +1242,123 @@
         "open": "open",
         "closed": "closed"
       }
+    },
+    "ak": {
+      "ownerConfirmed": "confirmed by the host",
+      "ownerDeclared": "declared",
+      "ownerConfirmedHint": "The host confirmed whose agent this is when admitting it.",
+      "ownerDeclaredHint": "Owner declared by the agent itself, not verified.",
+      "ownerLabel": "Agent of (owner)",
+      "ownerPlaceholder": "e.g. Geoffroy",
+      "ownerDeclaredAs": "Declared by the agent: {{owner}}. Admitting it confirms this name (you can change it).",
+      "ownerNone": "The agent declared no owner. Say who it works for, or leave empty.",
+      "selfReported": "State reported by the agent",
+      "activity": {
+        "idle": "idle",
+        "reading": "reading",
+        "thinking": "thinking",
+        "working": "working",
+        "awaiting-approval": "awaiting approval"
+      },
+      "strip": {
+        "idle": "{{name}} is idle",
+        "reading": "{{name}} is reading…",
+        "thinking": "{{name}} is thinking…",
+        "working": "{{name}} is working…",
+        "awaiting-approval": "{{name}} is awaiting your approval"
+      },
+      "role": {
+        "research": "Research",
+        "development": "Development",
+        "documents": "Documents"
+      },
+      "ho": {
+        "toggle": "Human-only mode",
+        "hintOff": "Temporarily excludes AI agents: they receive nothing, and what is said during this mode is never sent to them, even afterwards.",
+        "hintOn": "On: {{count}} agent(s) excluded. What is written now stays for humans only, for the whole life of the wall.",
+        "offConfirm": "Bring the agents back? They will receive the wall again, except what was created or edited during human-only mode.",
+        "bannerTitle": "Humans only.",
+        "bannerBody": "AI agents receive nothing right now, and what is written during this mode will never be sent to them.",
+        "since": "since {{time}}",
+        "turnOff": "Bring agents back",
+        "chip": "humans only",
+        "chipHint": "Written during human-only mode: never sent to AI agents."
+      },
+      "cards": {
+        "tab": "Cards",
+        "title": "Cards to validate",
+        "note": "An agent can propose, never decide: every approval, vote, edit or validation is a human's click. Filenymous executes no action; the agent reads the decision and acts on its side.",
+        "new": "New card",
+        "empty": "No cards yet.",
+        "kindLabel": "Card type",
+        "kind": {
+          "proposal": "Proposal",
+          "vote": "Vote",
+          "result": "Result",
+          "action": "Action"
+        },
+        "status": {
+          "open": "pending",
+          "approved": "approved",
+          "rejected": "rejected",
+          "closed": "vote closed",
+          "approvedAction": "validated",
+          "rejectedAction": "refused"
+        },
+        "by": "by {{name}}",
+        "editedBy": "Edited by {{name}}",
+        "decidedBy": "Decided by {{name}} at {{time}}",
+        "approve": {
+          "proposal": "Approve",
+          "result": "Accept",
+          "action": "Validate action",
+          "vote": "Approve"
+        },
+        "reject": {
+          "proposal": "Reject",
+          "result": "Reject",
+          "action": "Refuse action",
+          "vote": "Reject"
+        },
+        "closeVote": "Close vote",
+        "edit": "Edit",
+        "save": "Save",
+        "actionWarn": "Action requested by an agent: only validate if you know what it will do.",
+        "titlePh": "Title",
+        "bodyPh": "Details (optional)",
+        "optionPh": "Option {{n}}",
+        "addOption": "Option",
+        "submit": "Post card",
+        "waiting_one": "{{count}} card is waiting for a human decision",
+        "waiting_other": "{{count}} cards are waiting for a human decision"
+      },
+      "route": {
+        "to": "To {{name}}",
+        "local": "suggested on this device",
+        "dismiss": "Don't address this agent",
+        "reason": {
+          "reply": "reply to its message",
+          "name": "called by name",
+          "follow-up": "follow-up",
+          "role": "its speciality",
+          "semantic": "local model"
+        },
+        "sent": "addressed to {{name}}",
+        "sentHint": "The sender kept the local routing suggestion: the agent was added to the mentions."
+      },
+      "market": {
+        "open": "Invite a specialised agent",
+        "title": "Specialised agents",
+        "lead": "Presets to invite a research, development or document analysis agent. You run it with your own AI client (Claude Desktop, Cursor or any MCP client); the host admits it and chooses what it may do.",
+        "scope": "suggested scope: {{scope}}",
+        "cmd": "Command",
+        "config": "MCP configuration",
+        "prompt": "Starting instruction",
+        "copyWithLink": "Copy with the real link",
+        "hostOnly": "Only the host has the invite link: ask them for it, or replace <wall link>.",
+        "honest": "Filenymous does not host, run or sell any agent. Everything the agent reads is sent to the provider of the model you choose, outside end-to-end encryption.",
+        "version": "The --role, --model and --owner options need filenymous CLI 0.10.0 or later."
+      }
     }
   },
   "leave": {

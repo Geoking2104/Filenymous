@@ -48,6 +48,10 @@ import { captureMedia, mediaSupported, stopStream } from "./live";
 import { plainPreview } from "./markup";
 import { MAX_TEXT_BYTES, PREVIEW_TEXT_MAX, formatRemaining, previewKind, remainingMs, type ItemMeta } from "./model";
 import type { PeerUpload } from "./peer";
+import { ActivityChip, ActivityStrip, AgentMarketplace, AgentName, CardsPanel, CardsWaiting, HumanOnlyBanner, HumanOnlyChip, HumanOnlyToggle, RouteChip, RoutedChip, agentFlags, useRouteSuggestion } from "./agents/AgentUi";
+import { agentTitle, type AgentIdentity } from "./agents/identity";
+import type { Card, CardAct, CardKind } from "./agents/cards";
+import type { SemanticRanker } from "./wallsearch";
 
 export type Fetched = { meta: ItemMeta; data: Blob };
 type T = ReturnType<typeof useTranslation>["t"];
@@ -86,8 +90,12 @@ export interface RoomState {
   tasks: Task[];
   /** Bumped on each whiteboard change. */
   boardRev: number;
-  /** Host only: agents waiting for approval. */
-  pendingAgents?: Array<{ label: string; name: string }>;
+  /** Host only: agents waiting for approval, with their self-declared identity. */
+  pendingAgents?: Array<{ label: string; name: string } & AgentIdentity>;
+  /** Human-only mode (agents excluded). */
+  humanOnly?: { on: boolean; since?: number };
+  /** Interactive cards (proposal, vote, result, action). */
+  cards?: Card[];
   /** Host only: context packs (agent label → shared ids). */
   packs?: Record<string, string[]>;
 }
@@ -95,11 +103,16 @@ export interface RoomState {
 export interface RoomApi extends NotesApi, TasksApi {
   boardOp(els: unknown[]): void;
   boardElements(): BoardElement[];
-  approveAgent?(label: string, scope: AgentScope): void;
+  approveAgent?(label: string, scope: AgentScope, owner?: string): void;
+  setHumanOnly?(on: boolean): void;
+  createCard?(kind: CardKind, title: string, body: string, options?: string[]): void | Promise<void>;
+  actCard?(id: string, act: CardAct, arg?: { option?: number; text?: string }): void | Promise<void>;
+  /** Host only: the on-device embedding model when the host turned it on (routing fallback). */
+  semanticRanker?(): SemanticRanker | null;
   refuseAgent?(label: string): void;
   setAgentScope?(label: string, scope: AgentScope): void;
   shareWithAgent?(label: string, id: string, on: boolean): void;
-  say(text: string, replyTo?: string): void | Promise<void>;
+  say(text: string, replyTo?: string, to?: string): void | Promise<void>;
   react(id: string, emoji: string): void | Promise<void>;
   poll(question: string, options: string[]): void | Promise<void> | boolean;
   vote(id: string, option: number): void | Promise<void>;
@@ -206,7 +219,9 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
   const [opened, setOpened] = useState<Map<string, Fetched>>(new Map());
   const [ghosts, setGhosts] = useState<Post[]>([]);
   const [drawer, setDrawer] = useState(false);
-  const [sideTab, setSideTab] = useState<"members" | "notes" | "tasks">("members");
+  const [sideTab, setSideTab] = useState<"members" | "notes" | "tasks" | "cards">("members");
+  const ak = useMemo(agentFlags, []);
+  const [marketOpen, setMarketOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
   const [agentsGuideOpen, setAgentsGuideOpen] = useState(false);
   const [openNote, setOpenNote] = useState<string | null>(null);
@@ -236,6 +251,12 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
     [s.members, nameOf],
   );
   const isHost = s.role === "host";
+  const cards = s.cards ?? [];
+  /** Display name with ownership (« Claude · Geoffroy's agent ») when that flag is on. */
+  const titleOf = useCallback((label: string) => {
+    const m = s.members.find((x) => x.label === label);
+    return m && m.agent && ak.ownership ? agentTitle(m, i18n.language) : nameOf(label);
+  }, [s.members, ak.ownership, i18n.language, nameOf]);
   const mine = (p: Post) => p.by === s.self || (!!p.item && s.mine.includes(p.id));
 
   const say = (text: string) => setNotice({ text, at: Date.now() });
@@ -525,12 +546,20 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
               <span>{t("wall.notes.title")}</span><span className="sw2-tab-n">{s.notes.length}</span>
               {notesWriting > 0 && <span className="sw2-tab-dot" aria-label={t("wall.notes.someoneWriting")} />}
             </button>
+            {ak.cards && api.createCard && (
+              <button type="button" role="tab" className="sw2-tab" data-testid="wall-tab-cards" aria-selected={sideTab === "cards"} onClick={() => setSideTab("cards")}>
+                <span>{t("wall.ak.cards.tab")}</span><span className="sw2-tab-n">{cards.filter((c) => c.status === "open").length}</span>
+              </button>
+            )}
             <button type="button" role="tab" className="sw2-tab" data-testid="wall-tab-tasks" aria-selected={sideTab === "tasks"} onClick={() => setSideTab("tasks")}>
               <span>{t("wall.tasks.title")}</span><span className="sw2-tab-n" data-testid="wall-tasks-count">{s.tasks.length}</span>
             </button>
           </div>
           {sideTab === "tasks" && (
             <TasksPanel tasks={s.tasks} members={s.members} self={s.self} isHost={isHost} nameOf={nameOf} api={api} canWrite={s.online} share={shareFor} />
+          )}
+          {sideTab === "cards" && ak.cards && api.createCard && api.actCard && (
+            <CardsPanel cards={cards} self={s.self} isAgent={(l) => memberOf(l).agent} nameOf={titleOf} api={{ createCard: api.createCard, actCard: api.actCard }} canWrite={s.online} />
           )}
           {sideTab === "members" && isHost && api.approveAgent && api.refuseAgent && (
             <PendingAgents pending={s.pendingAgents ?? []} onApprove={api.approveAgent} onRefuse={(l) => api.refuseAgent!(l)} />
@@ -552,6 +581,16 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
             />
           )}
           {sideTab === "members" && isHost && api.setAgents && <AgentsToggle on={s.agents} onChange={api.setAgents} onOpenGuide={() => setAgentsGuideOpen(true)} />}
+          {sideTab === "members" && isHost && ak.humanOnly && api.setHumanOnly && (
+            <HumanOnlyToggle on={!!s.humanOnly?.on} agents={agentsHere.length} onChange={api.setHumanOnly} />
+          )}
+          {sideTab === "members" && ak.marketplace && (
+            <section className="sw2-section">
+              <button type="button" className="pz-btn pz-btn-ghost sw-guide-btn" data-testid="wall-marketplace-open" onClick={() => setMarketOpen(true)}>
+                🧩 {t("wall.ak.market.open")}
+              </button>
+            </section>
+          )}
           {sideTab === "members" && isHost && hostTools}
           {sideTab === "members" && <section className="sw2-section">
             <h3 className="sw2-h">{t("wall.membersCount", { count: s.members.length })}</h3>
@@ -566,6 +605,7 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
                   onRename={m.label === s.self ? (n) => void Promise.resolve(api.rename(n)).catch(() => undefined) : undefined}
                   onKick={isHost && !m.host && api.kick ? () => window.confirm(t("wall.kickConfirm", { name: m.name })) && api.kick!(m.label) : undefined}
                   onScope={isHost && m.agent && !m.host && api.setAgentScope ? (sc) => api.setAgentScope!(m.label, sc) : undefined}
+                  extra={ak.ownership || ak.activity ? { ownership: ak.ownership, activity: ak.activity ? <ActivityChip m={m} cards={cards} now={now} /> : null } : undefined}
                 />
               ))}
             </ul>
@@ -591,7 +631,9 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
               ⚠ {t("wall.keepTabOpen")}
             </div>
           )}
-          {agentsHere.length > 0 && (
+          {ak.humanOnly && <HumanOnlyBanner on={!!s.humanOnly?.on} since={s.humanOnly?.since} isHost={isHost} onOff={api.setHumanOnly ? () => window.confirm(t("wall.ak.ho.offConfirm")) && api.setHumanOnly!(false) : undefined} />}
+          {ak.cards && api.createCard && sideTab !== "cards" && <CardsWaiting cards={cards} onOpen={() => { setSideTab("cards"); setDrawer(true); }} />}
+          {agentsHere.length > 0 && !s.humanOnly?.on && (
             <div className="sw2-banner is-ai" role="note" data-testid="wall-agent-warning">
               🤖 {t("wall.agents.present", { count: agentsHere.length, names: agentsHere.map((a) => a.name).join(", ") })}
             </div>
@@ -700,6 +742,7 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
             </p>
           )}
 
+          {ak.activity && <ActivityStrip members={agentsHere} cards={cards} now={now} ownership={ak.ownership} />}
           <Composer
             s={s}
             api={api}
@@ -744,6 +787,7 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
       </div>
       {preview && <Previewer {...preview} onClose={closePreview} />}
       <AgentsGuide open={agentsGuideOpen} onClose={() => setAgentsGuideOpen(false)} inviteLink={invite?.link} agentsAllowed={s.agents} />
+      {ak.marketplace && <AgentMarketplace open={marketOpen} onClose={() => setMarketOpen(false)} inviteLink={invite?.link} />}
     </div>
   );
 }
@@ -856,7 +900,7 @@ function AgentsToggle({ on, onChange, onOpenGuide }: { on: boolean; onChange: (b
   );
 }
 
-function MemberRow({ m, self, typing, live, onRename, onKick, onScope }: { m: Member; self: boolean; typing: boolean; live: boolean; onRename?: (n: string) => void; onKick?: () => void; onScope?: (s: AgentScope) => void }) {
+function MemberRow({ m, self, typing, live, onRename, onKick, onScope, extra }: { m: Member; self: boolean; typing: boolean; live: boolean; onRename?: (n: string) => void; onKick?: () => void; onScope?: (s: AgentScope) => void; extra?: { ownership: boolean; activity: ReactNode } }) {
   const { t } = useTranslation();
   const [edit, setEdit] = useState(false);
   const [scopeEdit, setScopeEdit] = useState<AgentScope | null>(null);
@@ -880,7 +924,7 @@ function MemberRow({ m, self, typing, live, onRename, onKick, onScope }: { m: Me
           </form>
         ) : (
           <span className="sw2-member-name">
-            {m.name}
+            <AgentName m={m} on={!!extra?.ownership} />
             {self && <span className="sw2-you"> ({t("wall.you")})</span>}
           </span>
         )}
@@ -892,6 +936,7 @@ function MemberRow({ m, self, typing, live, onRename, onKick, onScope }: { m: Me
             </span>
           )}
           {m.agent && <ScopeChips scope={m.scope} />}
+          {m.agent && extra?.activity}
           {live && <span className="sw2-badge is-live">● {t("wall.live.badge")}</span>}
           {typing && <span className="sw2-member-typing">{t("wall.typingShort")}</span>}
         </span>
@@ -1060,7 +1105,7 @@ function PostRow({ post: p, first, ...f }: FeedProps & { post: Post; first: bool
   return (
     <article
       id={`post-${p.id}`}
-      className={`sw2-post${first ? " is-first" : ""}${mentionsMe ? " is-mention" : ""}${f.s.pinned === p.id ? " is-pinned" : ""}${gone ? " is-local" : ""}`}
+      className={`sw2-post${author.agent ? " is-agent" : ""}${p.ho ? " is-ho" : ""}${first ? " is-first" : ""}${mentionsMe ? " is-mention" : ""}${f.s.pinned === p.id ? " is-pinned" : ""}${gone ? " is-local" : ""}`}
       data-testid={isItem ? "wall-item" : p.kind === "poll" ? "wall-poll" : "wall-msg"}
       data-kind={p.kind === "note" ? "text" : p.kind === "file" ? "file" : p.kind}
       data-name={p.item?.name}
@@ -1077,7 +1122,7 @@ function PostRow({ post: p, first, ...f }: FeedProps & { post: Post; first: bool
         {first && (
           <div className="sw2-post-head">
             <span className="sw2-post-author">
-              {author.name}
+              <AgentName m={author} on={agentFlags().ownership} />
             </span>
             {author.host && <span className="sw2-badge is-host">{t("wall.badgeHost")}</span>}
             {author.agent && (
@@ -1086,6 +1131,8 @@ function PostRow({ post: p, first, ...f }: FeedProps & { post: Post; first: bool
               </span>
             )}
             <time className="sw2-post-time">{time}</time>
+            <HumanOnlyChip p={p} />
+            <RoutedChip p={p} nameOf={f.nameOf} />
             {gone && (
               <span className="sw-chip" title={t("wall.localCopyHint")}>
                 {t("wall.localCopy")}
@@ -1093,6 +1140,8 @@ function PostRow({ post: p, first, ...f }: FeedProps & { post: Post; first: bool
             )}
           </div>
         )}
+        {!first && <HumanOnlyChip p={p} />}
+        {!first && <RoutedChip p={p} nameOf={f.nameOf} />}
         {!first && gone && (
           <span className="sw-chip" title={t("wall.localCopyHint")}>
             {t("wall.localCopy")}
@@ -1354,7 +1403,7 @@ interface ComposerProps {
 }
 
 function Composer(c: ComposerProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { s } = c;
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
@@ -1403,12 +1452,24 @@ function Composer(c: ComposerProps) {
     setText(next);
   };
 
+  // Local routing (flag AGENT_ROUTING_ENABLED): which agent an implicit follow-up is for.
+  const routing = agentFlags().routing;
+  const routeAgents = routing && s.self ? s.members.filter((m) => m.agent && m.label !== s.self) : [];
+  const suggestion = useRouteSuggestion(
+    routeAgents.length && s.self ? { text, self: s.self, replyTo: c.replyTo?.id, posts: s.posts, agents: routeAgents, humanOnly: !!s.humanOnly?.on } : null,
+    routing ? c.api.semanticRanker?.() ?? null : null,
+  );
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const route = suggestion && dismissed !== suggestion.to ? suggestion : null;
+  const routeMember = route ? s.members.find((m) => m.label === route.to) : undefined;
+
   const send = () => {
     const v = text.trim();
     if (!v || disabled || v.length > MAX_MSG_CHARS) return;
-    void Promise.resolve(c.api.say(v, c.replyTo?.id)).catch(() => c.onNotice(reasonText(t, "offline")));
+    void Promise.resolve(c.api.say(v, c.replyTo?.id, route && routeMember ? route.to : undefined)).catch(() => c.onNotice(reasonText(t, "offline")));
     setText("");
     setCaret(0);
+    setDismissed(null);
     c.onSent();
   };
 
@@ -1443,6 +1504,7 @@ function Composer(c: ComposerProps) {
           }}
         />
       )}
+      {route && routeMember && <RouteChip d={route} name={agentFlags().ownership ? agentTitle(routeMember, i18n.language) : routeMember.name} onDismiss={() => setDismissed(route.to)} />}
       {suggestions.length > 0 && (
         <ul className="sw2-mentions" role="listbox" data-testid="wall-mention-list">
           {suggestions.map((m, i) => (

@@ -1242,6 +1242,123 @@
         "open": "ouvert",
         "closed": "fermé"
       }
+    },
+    "ak": {
+      "ownerConfirmed": "confirmé par l’hôte",
+      "ownerDeclared": "déclaré",
+      "ownerConfirmedHint": "L’hôte a confirmé à qui appartient cet agent en l’admettant.",
+      "ownerDeclaredHint": "Propriétaire déclaré par l’agent lui-même, non vérifié.",
+      "ownerLabel": "Agent de (propriétaire)",
+      "ownerPlaceholder": "ex. Geoffroy",
+      "ownerDeclaredAs": "Déclaré par l’agent : {{owner}}. En l’admettant, vous confirmez ce nom (modifiable).",
+      "ownerNone": "L’agent n’a déclaré aucun propriétaire. Indiquez pour qui il travaille, ou laissez vide.",
+      "selfReported": "État déclaré par l’agent",
+      "activity": {
+        "idle": "inactif",
+        "reading": "lit",
+        "thinking": "réfléchit",
+        "working": "travaille",
+        "awaiting-approval": "attend une validation"
+      },
+      "strip": {
+        "idle": "{{name}} est inactif",
+        "reading": "{{name}} lit…",
+        "thinking": "{{name}} réfléchit…",
+        "working": "{{name}} travaille…",
+        "awaiting-approval": "{{name}} attend votre validation"
+      },
+      "role": {
+        "research": "Recherche",
+        "development": "Développement",
+        "documents": "Documents"
+      },
+      "ho": {
+        "toggle": "Mode humains seulement",
+        "hintOff": "Exclut temporairement les agents IA : ils ne reçoivent plus rien, et ce qui se dit pendant ce mode ne leur sera jamais transmis, même après.",
+        "hintOn": "Actif : {{count}} agent(s) exclu(s). Ce qui est écrit maintenant reste réservé aux humains, pour toute la vie du mur.",
+        "offConfirm": "Réintégrer les agents ? Ils recevront de nouveau le mur, sauf ce qui a été créé ou modifié pendant le mode humains seulement.",
+        "bannerTitle": "Humains seulement.",
+        "bannerBody": "Les agents IA ne reçoivent rien en ce moment, et ce qui est écrit pendant ce mode ne leur sera jamais transmis.",
+        "since": "depuis {{time}}",
+        "turnOff": "Réintégrer les agents",
+        "chip": "humains seulement",
+        "chipHint": "Écrit pendant le mode humains seulement : jamais transmis aux agents IA."
+      },
+      "cards": {
+        "tab": "Cartes",
+        "title": "Cartes à valider",
+        "note": "Un agent peut proposer, jamais décider : chaque approbation, vote, modification ou validation est un clic d’un humain. Filenymous n’exécute aucune action ; l’agent lit la décision et agit de son côté.",
+        "new": "Nouvelle carte",
+        "empty": "Aucune carte pour l’instant.",
+        "kindLabel": "Type de carte",
+        "kind": {
+          "proposal": "Proposition",
+          "vote": "Vote",
+          "result": "Résultat",
+          "action": "Action"
+        },
+        "status": {
+          "open": "en attente",
+          "approved": "approuvée",
+          "rejected": "refusée",
+          "closed": "vote clos",
+          "approvedAction": "validée",
+          "rejectedAction": "refusée"
+        },
+        "by": "par {{name}}",
+        "editedBy": "Modifiée par {{name}}",
+        "decidedBy": "Décidé par {{name}} à {{time}}",
+        "approve": {
+          "proposal": "Approuver",
+          "result": "Accepter",
+          "action": "Valider l’action",
+          "vote": "Approuver"
+        },
+        "reject": {
+          "proposal": "Refuser",
+          "result": "Rejeter",
+          "action": "Refuser l’action",
+          "vote": "Refuser"
+        },
+        "closeVote": "Clore le vote",
+        "edit": "Modifier",
+        "save": "Enregistrer",
+        "actionWarn": "Action demandée par un agent : validez seulement si vous savez ce qu’elle fera.",
+        "titlePh": "Titre",
+        "bodyPh": "Détails (facultatif)",
+        "optionPh": "Option {{n}}",
+        "addOption": "Option",
+        "submit": "Publier la carte",
+        "waiting_one": "{{count}} carte attend une décision humaine",
+        "waiting_other": "{{count}} cartes attendent une décision humaine"
+      },
+      "route": {
+        "to": "Pour {{name}}",
+        "local": "suggestion calculée sur cet appareil",
+        "dismiss": "Ne pas adresser à cet agent",
+        "reason": {
+          "reply": "réponse à son message",
+          "name": "interpellé par son nom",
+          "follow-up": "suite de l’échange",
+          "role": "sa spécialité",
+          "semantic": "modèle local"
+        },
+        "sent": "adressé à {{name}}",
+        "sentHint": "L’expéditeur a gardé la suggestion de routage locale : l’agent a été ajouté aux mentions."
+      },
+      "market": {
+        "open": "Inviter un agent spécialisé",
+        "title": "Agents spécialisés",
+        "lead": "Des préréglages pour inviter un agent de recherche, de développement ou d’analyse de documents. Vous le lancez avec votre propre client IA (Claude Desktop, Cursor ou tout client MCP) ; l’hôte l’admet et choisit ce qu’il peut faire.",
+        "scope": "portée conseillée : {{scope}}",
+        "cmd": "Commande",
+        "config": "Configuration MCP",
+        "prompt": "Instruction de départ",
+        "copyWithLink": "Copier avec le vrai lien",
+        "hostOnly": "Seul l’hôte a le lien d’invitation : demandez-le-lui, ou remplacez <lien du mur>.",
+        "honest": "Filenymous n’héberge, n’exécute ni ne vend aucun agent. Tout ce que lit l’agent est envoyé au fournisseur du modèle que vous choisissez, hors chiffrement de bout en bout.",
+        "version": "Les options --role, --model et --owner demandent la CLI filenymous 0.10.0 ou plus récente."
+      }
     }
   },
   "leave": {

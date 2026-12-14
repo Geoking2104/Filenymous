@@ -9,6 +9,7 @@ import { WALL_TITLE_MAX, buildHostLink, buildWallLink, createWall, isExpired, pa
 import { confirmDialog, confirmLeave, useLeaveGuard } from "../home/confirmLeave";
 import { WallHost, type HostState } from "./host";
 import { mediaSupported } from "./live";
+import { flag } from "../flags";
 import { ENDED, WallPeer, type PeerState } from "./peer";
 import { PrivacyNote, WallRoom, reasonText, type RoomApi, type RoomState } from "./WallRoom";
 import { ExportBlockedError, buildSnapshot, buildTranscript, downloadBlob, snapshotBlob, snapshotFilename } from "./snapshot";
@@ -159,6 +160,7 @@ function HostView({ params, password, allowAgents }: { params: HostWallParams; p
       name: pseudonym(i18n.language),
       media: mediaSupported(),
       allowAgents,
+      agentFeatures: { cards: flag("AGENT_CARDS_ENABLED"), humanOnly: flag("HUMAN_ONLY_MODE_ENABLED"), activity: flag("AGENT_ACTIVITY_ENABLED"), routing: flag("AGENT_ROUTING_ENABLED") },
     });
     hostRef.current = h;
     setHost(h);
@@ -174,7 +176,7 @@ function HostView({ params, password, allowAgents }: { params: HostWallParams; p
   const api = useMemo<RoomApi | null>(
     () =>
       host && {
-        say: (x, r) => host.say(x, r),
+        say: (x, r, to) => host.say(x, r, to),
         react: (id, e) => host.react(id, e),
         poll: (q, o) => host.createPoll(q, o),
         vote: (id, i) => host.vote(id, i),
@@ -203,7 +205,11 @@ function HostView({ params, password, allowAgents }: { params: HostWallParams; p
         deleteTask: (id) => host.deleteTask(id),
         boardOp: (els) => host.boardOp(els),
         boardElements: () => host.boardElements(),
-        approveAgent: (l, sc) => host.approveAgent(l, sc),
+        approveAgent: (l, sc, owner) => host.approveAgent(l, sc, owner),
+        setHumanOnly: (on) => void host.setHumanOnly(on),
+        createCard: (k, ti, b, o) => host.createCard(k, ti, b, o),
+        actCard: (id, a, arg) => host.actCard(id, a, arg),
+        semanticRanker: () => host.semanticRanker(),
         refuseAgent: (l) => host.refuseAgent(l),
         setAgentScope: (l, sc) => host.setAgentScope(l, sc),
         shareWithAgent: (l, id, on) => host.shareWithAgent(l, id, on),
@@ -284,6 +290,8 @@ function HostView({ params, password, allowAgents }: { params: HostWallParams; p
     boardRev: state.boardRev,
     pendingAgents: state.pendingAgents,
     packs: state.packs,
+    humanOnly: state.humanOnly,
+    cards: state.cards,
   };
   return (
     <>
@@ -396,7 +404,7 @@ function PeerView({ params }: { params: WallParams }) {
   const api = useMemo<RoomApi | null>(
     () =>
       peer && {
-        say: (x, r) => peer.say(x, r),
+        say: (x, r, to) => peer.say(x, r, to),
         react: (id, e) => peer.react(id, e),
         poll: (q, o) => peer.createPoll(q, o),
         vote: (id, i) => peer.vote(id, i),
@@ -427,6 +435,8 @@ function PeerView({ params }: { params: WallParams }) {
         deleteTask: (id) => peer.deleteTask(id),
         boardOp: (els) => peer.boardOp(els),
         boardElements: () => peer.boardElements(),
+        createCard: (k, ti, b, o) => peer.createCard(k, ti, b, o),
+        actCard: (id, a, arg) => peer.actCard(id, a, arg),
       },
     [peer],
   );
@@ -479,6 +489,8 @@ function PeerView({ params }: { params: WallParams }) {
     noteOverwrite: s?.noteOverwrite,
     tasks: s?.tasks ?? [],
     boardRev: s?.boardRev ?? 0,
+    humanOnly: { on: !!s?.humanOnly },
+    cards: s?.cards ?? [],
   };
   return (
     <WallRoom

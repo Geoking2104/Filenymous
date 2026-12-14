@@ -74,6 +74,10 @@ receive options:
 
 wall options (agents show an "AI" badge; it is self-declared):
   --name <name>           display name (default "Agent <pseudonym>")
+  --model <model>         join/mcp: the model you run (e.g. Claude), self-declared
+  --owner <name>          join/mcp: whose agent you are, shown as
+                          "<model> · <owner>'s agent" (the host can correct it)
+  --role <role>           join/mcp: research | development | documents (agent catalog)
   --password <pw>         wall password (prefer env FILENYMOUS_PASSWORD)
   --http                  also serve a local HTTP/SSE bridge on 127.0.0.1
                           (random bearer token, printed once in the "http" event)
@@ -94,6 +98,8 @@ wall options (agents show an "AI" badge; it is self-declared):
   {"cmd":"send","text":"hello"} {"cmd":"react","id":"…","emoji":"👍"}
   {"cmd":"file","path":"report.pdf"} {"cmd":"get","id":"…"} {"cmd":"leave"}
   {"cmd":"notes"} {"cmd":"write-note","title":"…","text":"…"} (shared notes)
+  {"cmd":"propose","kind":"action","title":"…"} {"cmd":"cards"} (human-validated cards)
+  {"cmd":"activity","state":"thinking"} (reading|thinking|working|awaiting-approval|idle)
   Everything an agent reads is sent to its model provider.
 
 vault options (credentials stay in process memory, never on disk):
@@ -141,6 +147,9 @@ const { values: o, positionals } = parseArgs({
     title: { type: "string" },
     "allow-agents": { type: "boolean" },
     "agent-scope": { type: "string" },
+    model: { type: "string" },
+    owner: { type: "string" },
+    role: { type: "string" },
     http: { type: "boolean" },
     "http-port": { type: "string" },
     a2a: { type: "boolean" },
@@ -443,6 +452,9 @@ async function wall(rest: string[]): Promise<number> {
     keepOnLeave: !!o["keep-on-leave"],
     allowAgents: !!o["allow-agents"],
     agentScope: typeof o["agent-scope"] === "string" ? o["agent-scope"] : undefined,
+    model: typeof o.model === "string" ? o.model : undefined,
+    owner: typeof o.owner === "string" ? o.owner : undefined,
+    role: typeof o.role === "string" ? o.role : undefined,
     filesRoot: o["files-root"],
     output: o.output,
     quiet: o.quiet,

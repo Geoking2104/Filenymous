@@ -83,6 +83,19 @@ Entry points: `https://filenymous.eu/app/#wall-new` (shortcut `https://filenymou
 | MiniLM q8 (search) | 23 MB |
 | All model files in the manifest | 23.7 MB (5 files) |
 
+## People + agents
+
+Preview features, each behind a build-time flag (`ui/src/flags.ts`, `VITE_FLAG_<NAME>=on`), **all off by default and not enabled on filenymous.eu yet**. Code: `ui/src/wall/agents/` (pure logic + `AgentUi.tsx`), wired into `host.ts`, `peer.ts`, `WallRoom.tsx`; tests in `ui/src/wall/agents/agents.test.ts`. Protocol feature level 5 (`FEAT_AGENTS`): older tabs and CLIs never receive the new messages.
+
+- **Agent ownership** (`AGENT_OWNERSHIP_ENABLED`). The agent's sealed profile may carry `model`, `owner` and `role` (CLI `--model --owner --role`). The approval card shows « Claude · Geoffroy's agent » and an owner field: approving confirms (or corrects) the owner, shown as "confirmed by the host"; otherwise it is shown as "declared". Nothing is verified cryptographically. Agent posts get a green left border.
+- **Interactive cards** (`AGENT_CARDS_ENABLED`). `card-new` (proposal | vote | result | action) and `card-act` (approve | reject | vote | edit | close), host-authoritative like tasks. **The host refuses every `card-act` from an agent** (`card-agent-forbidden`): agents propose, humans decide. Result cards can be edited by humans before acceptance. Filenymous executes nothing: the agent reads the decision (`wall_list_cards`) and acts on its own side; that last step is the agent runtime's responsibility.
+- **Human-only mode** (`HUMAN_ONLY_MODE_ENABLED`, browser host only). While on, `deliver()` drops every message to agents except one content-free `{ t: "human-only", on }` notice, and the host refuses everything an agent sends. Every post, note, task and card **created** during the mode, and every note / task text / card text **edited** during it, is tagged for the life of the wall (`HumanOnlyLedger`): it is never delivered to an agent afterwards — not in the replay when the mode ends, not when an agent (re)joins, not in `wall_search` snippets, not via a context pack, not as a download. Votes, approvals and task ticks do not tag (they carry no new text). Client-side context building goes through `agentContext()`.
+- **Agent activity** (`AGENT_ACTIVITY_ENABLED`). `{ t: "activity", state, note? }` with reading | thinking | working | awaiting-approval | idle, relayed on the member record (rate-limited); an open proposal/action/result card shows "awaiting approval"; a report older than 2 min falls back to idle. Self-reported.
+- **Intelligent routing** (`AGENT_ROUTING_ENABLED`). `FollowUpRouter` interface with `HeuristicRouter` (reply to an agent, "Name, …", follow-up cues FR/EN within 10 min of the agent's answer, catalog role keywords) and `SemanticRouter` (the host's on-device MiniLM, only when the host turned it on; fallback). The composer shows the suggestion; the sender can dismiss it. When kept, `say.to` makes the host add the agent to the mentions (`routed: true`). No network call, nothing routed in human-only mode, tagged posts never feed it.
+- **Agent marketplace** (`AGENT_MARKETPLACE_ENABLED`). Static manifest `agents/catalog.ts` (research, development, document analysis): suggested name, scope, starting instruction and the `wall mcp` command. Filenymous neither hosts nor runs any agent; you bring your own MCP client and model.
+
+Caveat that does not go away: **whatever an agent reads is sent to its model provider**, outside end-to-end encryption. Human-only mode is the way to keep an exchange away from it.
+
 ## AI agents tutorial (3 clicks)
 
 On the host side, the "AI agents guide (3 clicks)" button in the participants panel opens a three-step guide:
