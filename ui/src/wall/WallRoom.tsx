@@ -37,6 +37,7 @@ import {
   groupPosts,
   initials,
   pollTotals,
+  type AgentMode,
   type BurstKind,
   type LiveInfo,
   type LiveKind,
@@ -79,6 +80,7 @@ export interface RoomState {
   media: Record<string, MediaStream>;
   typing: Record<string, number>;
   agents: boolean;
+  agentMode?: AgentMode;
   hostMedia: boolean;
   notice?: { code: string; at: number; retryMs?: number };
   uploads?: PeerUpload[];
@@ -131,6 +133,7 @@ export interface RoomApi extends NotesApi, TasksApi {
   pin?(id: string | null): void;
   kick?(label: string): void;
   setAgents?(allowed: boolean): void;
+  setAgentMode?(mode: AgentMode): void;
 }
 
 export interface RoomProps {
@@ -580,7 +583,7 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
               }}
             />
           )}
-          {sideTab === "members" && isHost && api.setAgents && <AgentsToggle on={s.agents} onChange={api.setAgents} onOpenGuide={() => setAgentsGuideOpen(true)} />}
+          {sideTab === "members" && isHost && api.setAgents && <AgentsToggle on={s.agents} onChange={api.setAgents} mode={s.agentMode ?? "open"} onMode={api.setAgentMode} onOpenGuide={() => setAgentsGuideOpen(true)} />}
           {sideTab === "members" && isHost && ak.humanOnly && api.setHumanOnly && (
             <HumanOnlyToggle on={!!s.humanOnly?.on} agents={agentsHere.length} onChange={api.setHumanOnly} />
           )}
@@ -635,7 +638,8 @@ export function WallRoom({ state: s, api, code, invite, onDestroy, onLeave, onEx
           {ak.cards && api.createCard && sideTab !== "cards" && <CardsWaiting cards={cards} onOpen={() => { setSideTab("cards"); setDrawer(true); }} />}
           {agentsHere.length > 0 && !s.humanOnly?.on && (
             <div className="sw2-banner is-ai" role="note" data-testid="wall-agent-warning">
-              🤖 {t("wall.agents.present", { count: agentsHere.length, names: agentsHere.map((a) => a.name).join(", ") })}
+              🤖 {t("wall.agents.present", { count: agentsHere.length, names: agentsHere.map((a) => a.name).join(", ") })}{" "}
+              {s.agentMode && <strong data-testid="wall-agent-policy">{t(`wall.agents.mode.${s.agentMode}Hint`)}</strong>}
             </div>
           )}
           {pinned && (
@@ -871,7 +875,13 @@ function WallInfo({ s, code, invite }: { s: RoomState; code: string; invite?: { 
   );
 }
 
-function AgentsToggle({ on, onChange, onOpenGuide }: { on: boolean; onChange: (b: boolean) => void; onOpenGuide?: () => void }) {
+function AgentsToggle({ on, onChange, mode, onMode, onOpenGuide }: {
+  on: boolean;
+  onChange: (b: boolean) => void;
+  mode: AgentMode;
+  onMode?: (mode: AgentMode) => void;
+  onOpenGuide?: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <section className="sw2-section">
@@ -891,6 +901,17 @@ function AgentsToggle({ on, onChange, onOpenGuide }: { on: boolean; onChange: (b
           <small>{t(on ? "wall.agents.hintOn" : "wall.agents.hintOff")}</small>
         </span>
       </label>
+      {on && onMode && (
+        <label className="sw-agent-mode">
+          {t("wall.agents.mode.label")}
+          <select data-testid="wall-agent-mode" value={mode} onChange={(e) => onMode(e.target.value as AgentMode)}>
+            {(["open", "directed", "listen"] as const).map(value => (
+              <option key={value} value={value}>{t(`wall.agents.mode.${value}`)}</option>
+            ))}
+          </select>
+          <small>{t(`wall.agents.mode.${mode}Hint`)}</small>
+        </label>
+      )}
       {onOpenGuide && (
         <button type="button" className="pz-btn pz-btn-ghost sw-guide-btn" data-testid="wall-agents-guide-open" onClick={onOpenGuide}>
           🤖 {t("wall.agents.guide.open")}

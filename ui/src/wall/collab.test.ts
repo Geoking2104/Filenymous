@@ -153,6 +153,74 @@ async function makeHost(opts: ConstructorParameters<typeof WallHost>[2] = {}) {
 }
 
 describe("WallHost: agent approval, scopes, context pack", () => {
+  it("suspends agent media and targeted reads, then restores the latest room policy", async () => {
+    const { host, join, flush } = await makeHost({ autoApproveAgents: true, agentScope: SCOPE_FULL, agentFeatures: { humanOnly: true, cards: true } });
+    const a = join("Atlas", true, 5);
+    await flush();
+    let closed = false;
+    (a.peer.down as Map<string, unknown>).set("example", { close: () => { closed = true; } });
+    expect(host.setHumanOnly(true)).toBe(true);
+    expect(closed).toBe(true);
+    host.setAgentMode("listen");
+    host.say("@Atlas private phrase");
+    expect(host.state.posts[0]!.addressedTo).toBeUndefined();
+    host.setHumanOnly(false);
+    await a.send({ t: "card-new", kind: "proposal", title: "Test", body: "Blocked in listen mode" });
+    await flush();
+    expect(host.state.cards).toHaveLength(0);
+    expect(a.sent).toContainEqual({ t: "settings", agents: true, agentMode: "listen" });
+    expect(JSON.stringify(a.sent)).not.toContain("private phrase");
+  });
+
+  it("only lets the addressed agent reply and never wakes another agent from its reply", async () => {
+    const { host, join, flush } = await makeHost({ autoApproveAgents: true, agentScope: SCOPE_FULL });
+    host.setAgentMode("directed");
+    const a = join("Agent Alpha", true);
+    const b = join("Beta", true);
+    const human = join("Lee", false);
+    await human.send({ t: "say", text: "@Agent Alpha please summarize", addressedTo: [b.label] });
+    const request = host.state.posts[0]!;
+    expect(request.addressedTo).toEqual([a.label]);
+    await flush();
+    expect(a.sent.find(m => m.t === "welcome")).toMatchObject({ agentMode: "directed" });
+    expect(parseWallMessage({ t: "post", post: request })).toMatchObject({ post: { addressedTo: [a.label] } });
+    await b.send({ t: "say", text: "wrong agent", replyTo: request.id });
+    await a.send({ t: "say", text: "no parent" });
+    await a.send({ t: "react", id: request.id, emoji: "👍" });
+    await a.send({ t: "say", text: "Summary for @Beta", replyTo: request.id });
+    expect(host.state.posts).toHaveLength(2);
+    expect(host.state.posts[0]!.reactions).toEqual({});
+    const answer = host.state.posts[1]!;
+    expect(answer.addressedTo).toBeUndefined();
+    await b.send({ t: "say", text: "loop", replyTo: answer.id });
+    host.say("Please elaborate", answer.id);
+    host.say("What about @Beta?", answer.id);
+    expect(host.state.posts.map(p => p.addressedTo)).toEqual([[a.label], undefined, [a.label], [b.label]]);
+    host.setAgentScope(b.label, SCOPE_READ_ONLY);
+    await b.send({ t: "say", text: "no permission", replyTo: host.state.posts[3]!.id });
+    expect(host.state.posts).toHaveLength(4);
+  });
+
+  it("applies listen mode immediately, including to pending uploads, without muting people", async () => {
+    const { host, join, flush } = await makeHost({ autoApproveAgents: true, agentScope: SCOPE_FULL });
+    const a = join("Alpha", true);
+    const human = join("Lee", false);
+    await a.send({ t: "put", kind: "file", uid: 7, name: "test.txt", mime: "text/plain", size: 1 });
+    expect(a.peer.uploads).toHaveProperty("size", 1);
+    host.setAgentMode("listen");
+    await human.send({ t: "say", text: "@Alpha hello" });
+    await a.send({ t: "say", text: "blocked", replyTo: host.state.posts[0]!.id });
+    await a.send({ t: "put-end", uid: 7, chunks: 1 });
+    await flush();
+    expect(a.peer.uploads).toHaveProperty("size", 0);
+    expect(a.sent).toContainEqual({ t: "settings", agents: true, agentMode: "listen" });
+    expect(a.sent.some(m => m.t === "post")).toBe(true);
+    expect(host.state.posts).toHaveLength(1);
+    host.setAgentMode("open");
+    await a.send({ t: "say", text: "allowed" });
+    expect(host.state.posts).toHaveLength(2);
+  });
+
   it("an agent waits for approval and sees nothing until the host accepts it with a scope", async () => {
     const { host, join, flush } = await makeHost();
     host.say("secret plan");

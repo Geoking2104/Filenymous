@@ -1,3 +1,5 @@
+export const WALL_CLI = "https://github.com/Geoking2104/Filenymous/releases/download/cli-v0.11.0/filenymous-0.11.0.tgz";
+
 /**
  * Agent marketplace (P3): a static catalog of specialised agent presets.
  *
@@ -77,13 +79,13 @@ export const catalogEntry = (id: string | undefined) => AGENT_CATALOG.find((e) =
 /** The `wall mcp` invocation for an entry (the link stays a placeholder unless revealed). */
 export function mcpCommand(e: CatalogEntry, link: string, lang: string, owner = ""): string {
   const l = lang.startsWith("en") ? "en" : "fr";
-  const args = ["npx", "-y", "filenymous", "wall", "mcp", JSON.stringify(link), "--name", JSON.stringify(e.name[l]), "--role", e.id, "--model", JSON.stringify("<model>")];
+  const args = ["npx", "-y", WALL_CLI, "wall", "mcp", JSON.stringify(link), "--name", JSON.stringify(e.name[l]), "--role", e.id, "--model", JSON.stringify("<model>")];
   if (owner) args.push("--owner", JSON.stringify(owner));
   return args.join(" ");
 }
 
 export function mcpConfig(e: CatalogEntry, link: string, lang: string, owner = ""): string {
   const l = lang.startsWith("en") ? "en" : "fr";
-  const args = ["-y", "filenymous", "wall", "mcp", link, "--name", e.name[l], "--role", e.id, "--model", "<model>", ...(owner ? ["--owner", owner] : [])];
+  const args = ["-y", WALL_CLI, "wall", "mcp", link, "--name", e.name[l], "--role", e.id, "--model", "<model>", ...(owner ? ["--owner", owner] : [])];
   return JSON.stringify({ mcpServers: { ["sharewall-" + e.id]: { command: "npx", args, env: { FILENYMOUS_PASSWORD: "" } } } }, null, 2);
 }

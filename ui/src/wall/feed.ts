@@ -32,6 +32,8 @@ export interface Post {
   replyTo?: string;
   /** Labels mentioned with @Name. */
   mentions?: string[];
+  /** Agent labels addressed by a human, resolved once by the host at send time. */
+  addressedTo?: string[];
   item?: ItemMeta;
   poll?: Poll;
   /** emoji → labels of the members who reacted. */
@@ -152,6 +154,19 @@ export function initials(name: string): string {
   const parts = alnum.length ? alnum : words;
   const chars = parts.length > 1 ? [parts[0]!, parts[1]!].map((p) => Array.from(p)[0]) : Array.from(parts[0] ?? "?").slice(0, 2);
   return chars.join("").toUpperCase() || "?";
+}
+
+export type AgentMode = "open" | "directed" | "listen";
+
+export function isAgentMode(value: unknown): value is AgentMode {
+  return value === "open" || value === "directed" || value === "listen";
+}
+
+/** Explicit mentions take precedence over a reply. Agent traffic never wakes another agent. */
+export function agentRecipients(members: Member[], by: string, mentions: string[], parent?: Post): string[] {
+  if (!members.some(m => m.label === by && !m.agent)) return [];
+  const targets = mentions.length ? mentions : parent ? [parent.by] : [];
+  return targets.filter(label => members.some(m => m.label === label && m.agent));
 }
 
 /** Labels of members mentioned as "@Name" (longest names first, case-insensitive, word boundaries). */
@@ -318,6 +333,10 @@ export function cleanPost(p: unknown, cleanItem: (m: unknown) => ItemMeta | null
   }
   if (o.ho === true) post.ho = true;
   if (o.routed === true) post.routed = true;
+  if (o.addressedTo !== undefined) {
+    if (o.kind !== "msg" || !Array.isArray(o.addressedTo) || o.addressedTo.length > 16 || !o.addressedTo.every(isLabel)) return null;
+    post.addressedTo = o.addressedTo;
+  }
   if (o.system !== undefined) {
     if (o.system !== "exported" || o.kind !== "msg" || o.by !== "host") return null;
     post.system = o.system;

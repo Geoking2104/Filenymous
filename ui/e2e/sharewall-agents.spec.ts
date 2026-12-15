@@ -92,9 +92,19 @@ test("2 browsers + 2 CLI agents: opt-in, IA badges, mentions, reactions, files, 
 
   const a = agent(relay, ["join", link, "--name", "Agent Alpha"]);
   const b = agent(relay, ["join", link, "--name", "Agent Beta"]);
+  const mode = host.page.getByTestId("wall-agent-mode");
+  await mode.selectOption("directed");
+  for (const name of ["Agent Alpha", "Agent Beta"]) {
+    const pending = host.page.getByTestId("wall-agent-pending").filter({ hasText: name });
+    if (name === "Agent Alpha") await pending.getByTestId("wall-agent-owner-input").fill("Alice");
+    await pending.getByTestId("wall-agent-approve").click({ timeout: 30000 });
+  }
   const ra = await a.wait((l) => l.event === "ready");
   await b.wait((l) => l.event === "ready");
   expect(ra.agentsAllowed).toBe(true);
+  expect(ra.agentMode).toBe("directed");
+  await expect(human.page.getByTestId("wall-member").filter({ hasText: "Agent Alpha" })).toContainText("Alice");
+  await expect(human.page.getByTestId("wall-agent-policy")).toContainText("Mentionnez");
 
   for (const p of [host.page, human.page]) {
     await expect(p.locator('[data-testid="wall-member"][data-agent="true"]')).toHaveCount(2);
@@ -107,18 +117,47 @@ test("2 browsers + 2 CLI agents: opt-in, IA badges, mentions, reactions, files, 
   await say(human.page, "Salut @Agent Alpha, tu peux résumer ?");
   const m = await a.wait((l) => l.event === "message" && String(l.text).includes("résumer"));
   expect(m.mentionsMe).toBe(true);
+  expect(m.forMe).toBe(true);
+  expect((await b.wait(l => l.event === "message" && l.id === m.id)).forMe).toBe(false);
+  for (const client of [a, b]) client.send({ cmd: "read", forMe: true });
+  const inbox = (l: Line) => l.event === "result" && l.cmd === "read";
+  expect((await a.wait(inbox)).messages).toEqual([expect.objectContaining({ id: m.id })]);
+  expect((await b.wait(inbox)).messages).toEqual([]);
   expect(m.agent).toBe(false);
   a.send({ cmd: "send", text: "Bien sûr : **trois points**.", replyTo: m.id });
-  a.send({ cmd: "react", id: m.id, emoji: "👍" });
   const reply = msg(human.page, "trois points");
   await expect(reply).toBeVisible();
+  await mode.selectOption("listen");
+  await expect(human.page.getByTestId("wall-agent-policy")).toContainText("ne peuvent pas publier");
+  await a.wait(l => l.event === "agent-mode" && l.agentMode === "listen");
+  a.send({ cmd: "send", text: "blocked in listen mode", replyTo: m.id });
+  await a.wait(l => l.event === "result" && l.ok === false && String(l.error).includes("only listen"));
+  await mode.selectOption("open");
+  await expect(human.page.getByTestId("wall-agent-policy")).toContainText("autorisations");
+  await Promise.all([a, b].map(client => client.wait(l => l.event === "agent-mode" && l.agentMode === "open")));
+  a.send({ cmd: "react", id: m.id, emoji: "👍" });
   await expect(reply.locator("p strong")).toHaveText("trois points");
   await expect(reply).toHaveAttribute("data-by", String(ra.label));
   await expect(human.page.locator(`[data-id="${String(m.id)}"] [data-testid="wall-reaction"][data-emoji="👍"]`)).toHaveAttribute("data-count", "1");
 
+  // Human review and a private interval with both CLI clients still connected.
+  a.send({ cmd: "propose", kind: "proposal", title: "Agenda", body: "Review the draft" });
+  await host.page.getByTestId("wall-tab-cards").click();
+  await host.page.getByTestId("wall-card-approve").click();
+  await a.wait(l => l.event === "card" && l.status === "approved");
+  await host.page.getByTestId("wall-tab-members").click();
+  const pause = host.page.getByTestId("wall-human-only-toggle");
+  await pause.check();
+  await expect(human.page.getByTestId("wall-human-only-banner")).toBeVisible();
+  await say(human.page, "@Agent Alpha private interval");
+  await expect(msg(host.page, "private interval")).toBeVisible();
+  await pause.uncheck();
+  await Promise.all([a, b].map(client => client.wait(l => l.event === "human-only" && l.on === false)));
+
   // Agents exchange too (LLM ↔ LLM), and share a file the humans can open.
   b.send({ cmd: "send", text: "@Agent Alpha je complète." });
   await a.wait((l) => l.event === "message" && l.name === "Agent Beta" && l.mentionsMe === true);
+  for (const client of [a, b]) expect(JSON.stringify(client.lines)).not.toContain("private interval");
   b.send({ cmd: "file", name: "resume.md", content: "# Résumé\n- un\n- deux" });
   await expect(host.page.locator('[data-testid="wall-item"][data-name="resume.md"]')).toBeVisible();
   await expect(human.page.locator('[data-testid="wall-item"][data-name="resume.md"]')).toBeVisible();
@@ -146,4 +185,6 @@ test("2 browsers + 2 CLI agents: opt-in, IA badges, mentions, reactions, files, 
   await expect(human.page.getByTestId("wall-agent-warning")).toHaveCount(0);
   await expect(human.page.getByTestId("wall-peer-status")).toHaveAttribute("data-status", "online");
   await expect(host.page.getByTestId("wall-host")).toHaveAttribute("data-peers", "1");
+  await human.page.context().close();
+  await host.page.context().close();
 });

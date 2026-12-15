@@ -7,7 +7,7 @@ import type { SearchHit, SearchMode } from "./wallsearch";
 import { THREAD_KEEP, type Thread, type ThreadMsg } from "./threads";
 import { WALL_FEATURES, mergeScene, sortTasks, type BoardElement, type Task, type TaskKind, type TaskPatch } from "./collab";
 import { SealedPipe, WALL_PROTOCOL_VERSION, checkProof, deriveWallKeys, parseHandshake, sealProof, wallBaseMaterial } from "./crypto";
-import { MAX_POSTS, diffMembers, type BurstKind, type LiveInfo, type LiveKind, type Member, type Post, type WallEvent } from "./feed";
+import { MAX_POSTS, diffMembers, type AgentMode, type BurstKind, type LiveInfo, type LiveKind, type Member, type Post, type WallEvent } from "./feed";
 import { isExpired, type WallParams } from "./link";
 import { MediaLink, stopStream } from "./live";
 import { MAX_TEXT_BYTES, WALL_CHUNK, admitItem, parseWallMessage, type ItemKind, type ItemMeta, type RtcMessage, type WallMessage } from "./model";
@@ -56,6 +56,7 @@ export interface PeerState {
   hostLeave: boolean;
   /** Host setting: AI agents allowed. */
   agents: boolean;
+  agentMode: AgentMode;
   /** The host can forward live media. */
   hostMedia: boolean;
   posts: Post[];
@@ -158,6 +159,7 @@ export class WallPeer {
       burn: params.burn,
       hostLeave: params.hostLeave,
       agents: false,
+      agentMode: "open",
       hostMedia: false,
       posts: [],
       members: [],
@@ -411,6 +413,7 @@ export class WallPeer {
           // 0 = no expiry: keep the tighter of the two real deadlines.
           expiresAt: !msg.expiresAt ? this.params.expiresAt : !this.params.expiresAt ? msg.expiresAt : Math.min(msg.expiresAt, this.params.expiresAt),
           agents: msg.agents,
+          agentMode: msg.agentMode ?? "open",
           hostMedia: msg.media,
           posts: [],
           notes: [],
@@ -508,7 +511,7 @@ export class WallPeer {
         this.emit({ type: "pin", id: msg.id });
         return;
       case "settings":
-        return this.update({ agents: msg.agents });
+        return this.update({ agents: msg.agents, agentMode: msg.agentMode ?? "open" });
       case "human-only":
         this.update({ humanOnly: msg.on });
         this.emit({ type: "human-only", on: msg.on });

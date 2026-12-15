@@ -11,7 +11,9 @@ import {
   castVote,
   cleanMessage,
   cleanName,
+  agentRecipients,
   extractMentions,
+  type AgentMode,
   makePoll,
   SYSTEM_TEXT,
   randomPostId,
@@ -80,6 +82,7 @@ export interface HostState {
   typing: Record<string, number>;
   /** Whether AI agents may join (host setting, off by default). */
   agents: boolean;
+  agentMode: AgentMode;
   /** Shared notes (host-authoritative), pinned first. */
   notes: SharedNote[];
   /** note id → soft lock ("X est en train d'écrire"). */
@@ -241,6 +244,7 @@ export class WallHost {
       media: {},
       typing: {},
       agents: !!opts.allowAgents,
+      agentMode: "open",
       tasks: [],
       boardRev: 0,
       pendingAgents: [],
@@ -752,6 +756,7 @@ export class WallHost {
       burn: this.params.burn,
       hostLeave: this.params.hostLeave,
       agents: this.state.agents,
+      agentMode: this.state.agentMode,
       media: !!this.opts.media,
       ...(this.params.title ? { title: this.params.title } : {}),
       ...(pending ? { pending: true } : {}),
@@ -784,7 +789,7 @@ export class WallHost {
     for (const task of this.taskBoard.list()) this.deliver(peer, { t: "task", task });
     for (const els of boardBatches(this.wb.list())) this.deliver(peer, { t: "board", els });
     for (const card of this.cardBoard.list()) this.deliver(peer, { t: "card", card });
-    void this.sendControl(peer, this.liveMsg(this.state.live));
+    this.deliver(peer, this.liveMsg(this.state.live));
   }
 
   // ---- agent approval, scopes and context packs (host only) ----
@@ -838,12 +843,12 @@ export class WallHost {
   /** What an action needs from an agent's scope. */
   private need(msg: WallMessage): "post" | "files" | "secrets" | null {
     switch (msg.t) {
-      case "say": case "put": case "poll": case "react": case "vote": case "poll-close": case "remove":
+      case "say": case "put": case "put-end": case "poll": case "react": case "vote": case "poll-close": case "remove":
       case "snote-new": case "snote-edit": case "snote-del": case "snote-lock":
       case "task-new": case "task-set": case "task-del":
       case "hand": case "burst": case "live-start": case "board-op":
       case "thread-open": case "thread-say": case "thread-close":
-      case "card-new": case "card-act":
+      case "card-new": case "card-act": case "activity":
         return "post";
       case "get": {
         const post = this.findPost(msg.id);
@@ -866,19 +871,27 @@ export class WallHost {
       return false;
     }
     if (msg.t === "board-op") return false; // agents don't use the whiteboard
-    if (msg.t === "typing") return scopeAllows(m.scope, "post");
+    if (msg.t === "typing") return this.state.agents && this.state.agentMode === "open" && scopeAllows(m.scope, "post");
     const need = this.need(msg);
     const shared = this.packs.get(m.label);
     // A file or secret the host explicitly shared with this agent may be fetched.
     const grantedByPack = msg.t === "get" && !!shared?.has(msg.id) && !this.ho.isPrivate(msg.id);
     let ok = grantedByPack || scopeAllows(m.scope, need);
+    // The room can narrow individual scopes, never expand them. A reply
+    // must point at a visible, host-routed human message still in the feed.
+    if (!this.state.agents) return false;
+    if (need === "post" && this.state.agentMode !== "open") {
+      ok = ok && this.state.agentMode === "directed" && msg.t === "say" && !!msg.replyTo
+        && peer.seen.has(msg.replyTo) && !!this.findPost(msg.replyTo)?.addressedTo?.includes(m.label);
+    }
     const target = "id" in msg && typeof msg.id === "string" ? msg.id : undefined;
     if (ok && target && msg.t !== "task-new" && (msg.t === "get" || msg.t === "react" || msg.t === "vote" || msg.t === "poll-close" || msg.t === "remove" || msg.t.startsWith("snote-") || msg.t.startsWith("task-") || msg.t === "card-act")) {
       ok = this.seesId(peer, target);
     }
     if (ok) return true;
     this.notify(peer, "scope-denied");
-    if (msg.t === "put") void this.sendControl(peer, { t: "put-fail", uid: msg.uid, reason: "scope" });
+    if (msg.t === "put-end") peer.uploads.delete(msg.uid);
+    if (msg.t === "put" || msg.t === "put-end") void this.sendControl(peer, { t: "put-fail", uid: msg.uid, reason: "scope" });
     if (msg.t === "get") void this.sendControl(peer, { t: "get-fail", rid: msg.rid, reason: peer.feat >= 2 ? "denied" : "gone" });
     return false;
   }
@@ -972,13 +985,15 @@ export class WallHost {
       case "say": {
         const text = cleanMessage(msg.text);
         if (!text || limited(this.chatLimit)) return;
-        const replyTo = msg.replyTo && this.findPost(msg.replyTo) ? msg.replyTo : undefined;
+        const parent = msg.replyTo ? this.findPost(msg.replyTo) : undefined;
+        const replyTo = parent?.id;
         const mentions = extractMentions(text, this.state.members);
         // Local routing (agents/routing.ts): the sender kept the suggestion, so the
         // agent is added to the mentions. Only to an agent member, never in human-only mode.
         const routedTo = msg.to && this.opts.agentFeatures?.routing && !this.ho.active && !mentions.includes(msg.to) && this.state.members.some((m) => m.label === msg.to && m.agent) ? msg.to : undefined;
         if (routedTo && mentions.length < 16) mentions.push(routedTo);
-        this.upsert({ id: randomPostId("m"), kind: "msg", by: label, at: Date.now(), text, ...(replyTo ? { replyTo } : {}), ...(mentions.length ? { mentions } : {}), ...(routedTo ? { routed: true as const } : {}), reactions: {} });
+        const addressedTo = this.ho.active ? [] : agentRecipients(this.state.members, label, mentions, parent);
+        this.upsert({ id: randomPostId("m"), kind: "msg", by: label, at: Date.now(), text, ...(replyTo ? { replyTo } : {}), ...(mentions.length ? { mentions } : {}), ...(routedTo ? { routed: true as const } : {}), ...(addressedTo.length ? { addressedTo } : {}), reactions: {} });
         return;
       }
       case "card-new": {
@@ -1177,9 +1192,21 @@ export class WallHost {
     this.update({ humanOnly: this.ho.snapshot });
     this.broadcast({ t: "human-only", on });
     this.emit({ type: "human-only", on });
-    if (!on) {
+    if (on) {
+      // Media links run outside deliver(). Shut them down before the
+      // discussion starts and discard uncommitted agent uploads.
       for (const [, p] of this.members()) {
         if (!p.member?.agent) continue;
+        for (const down of p.down.values()) down.close();
+        p.down.clear();
+        for (const pub of [...this.pubs.values()]) if (pub.by === p.label) this.stopPub(pub.sid);
+        for (const uid of p.uploads.keys()) void this.sendControl(p, { t: "put-fail", uid, reason: "human-only" });
+        p.uploads.clear();
+      }
+    } else {
+      for (const [, p] of this.members()) {
+        if (!p.member?.agent) continue;
+        void this.sendControl(p, { t: "settings", agents: this.state.agents, agentMode: this.state.agentMode });
         this.replay(p);
         this.resync(p);
         void this.sendControl(p, { t: "members", members: this.state.members });
@@ -1380,6 +1407,7 @@ export class WallHost {
   }
 
   private async openDown(peer: Peer, pub: Publication) {
+    if (peer.member?.agent && this.ho.active) return;
     if (peer.down.has(pub.sid) || !pub.stream) return;
     const link = await MediaLink.create(`down:${pub.sid}`, (m) => void this.sendControl(peer, m), {
       onFail: () => {
@@ -1389,7 +1417,7 @@ export class WallHost {
         }
       },
     });
-    if (!this.pubs.has(pub.sid) || peer.down.has(pub.sid)) return link.close();
+    if (!this.pubs.has(pub.sid) || peer.down.has(pub.sid) || (peer.member?.agent && this.ho.active)) return link.close();
     peer.down.set(pub.sid, link);
     await link.offer(pub.got, pub.stream).catch(() => {
       link.close();
@@ -1517,10 +1545,24 @@ export class WallHost {
     setTimeout(() => this.peers.get(id) === peer && this.dropPeer(id), 300);
   }
 
+  setAgentMode(agentMode: AgentMode) {
+    if (this.done || this.state.agentMode === agentMode) return;
+    this.update({ agentMode });
+    this.broadcast({ t: "settings", agents: this.state.agents, agentMode });
+    if (agentMode === "open") return;
+    for (const [, p] of this.members()) {
+      if (!p.member?.agent) continue;
+      for (const uid of p.uploads.keys()) void this.sendControl(p, { t: "put-fail", uid, reason: "scope" });
+      p.uploads.clear();
+      for (const pub of [...this.pubs.values()]) if (pub.by === p.label) this.stopPub(pub.sid);
+      for (const id of this.board.releaseAll(p.member.label)) this.publishLock(id, null);
+    }
+  }
+
   setAgentsAllowed(allowed: boolean) {
     if (this.done || this.state.agents === allowed) return;
     this.update({ agents: allowed });
-    this.broadcast({ t: "settings", agents: allowed });
+    this.broadcast({ t: "settings", agents: allowed, agentMode: this.state.agentMode });
     if (!allowed) {
       for (const [, p] of this.members()) if (p.member!.agent) this.kick(p.label!, "agents-off");
       for (const p of this.peers.values()) if (p.pending) this.kick(p.label!, "agents-off");

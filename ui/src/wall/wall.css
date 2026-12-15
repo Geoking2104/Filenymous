@@ -112,6 +112,9 @@
 .sw2-invite .v3-qr { display: flex; justify-content: center; margin: .3rem 0; }
 .sw2-invite .v3-link-row input { min-width: 0; font-size: .75rem; }
 .sw2-agents { margin: .3rem 0; }
+.sw-agent-mode { display: grid; gap: .35rem; margin: .65rem 0; font-size: .82rem; font-weight: 600; }
+.sw-agent-mode select { width: 100%; min-width: 0; }
+.sw-agent-mode small { font-size: .76rem; font-weight: 400; color: var(--fy-text-3); line-height: 1.4; }
 .sw-flag-ai { background: rgba(16, 185, 129, .12); color: #059669; border-color: rgba(16, 185, 129, .3); }
 .sw2-members { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .15rem; }
 .sw2-member { display: flex; align-items: center; gap: .5rem; padding: .3rem .35rem; border-radius: 8px; }

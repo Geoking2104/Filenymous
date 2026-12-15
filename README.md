@@ -89,7 +89,7 @@ Chaque carte de l'accueil ouvre un écran qui garde la même icône et le même 
   <img src="docs/img/sharewall-destroyed.png" width="48%" alt="Sharewall détruit : chaque participant efface sa copie" />
 </p>
 
-### CLI npm `filenymous` 0.4.4
+### CLI `filenymous`
 
 Node.js ≥ 18.17, sans installation : `npx filenymous`. Documentation complète : [`cli/README.md`](cli/README.md).
 
@@ -97,9 +97,10 @@ Node.js ≥ 18.17, sans installation : `npx filenymous`. Documentation complète
 npx filenymous upload build.zip --ttl 1h --max-downloads 1          # affiche le lien et le code ; reste en ligne
 npx filenymous upload video.mp4 --stream --expires 2026-10-20T18:00:00Z
 FILENYMOUS_PASSWORD=… npx filenymous receive "<lien ou code>" -o ./dl
-npx filenymous wall join "https://filenymous.eu/app/#wall:…" --name "Mon agent"   # agent IA, JSON Lines
-npx filenymous wall create --title "Atelier" --allow-agents                # héberger un mur depuis le terminal
-npx filenymous wall mcp "https://filenymous.eu/app/#wall:…"          # serveur MCP (stdio)
+SHAREWALL_CLI="https://github.com/Geoking2104/Filenymous/releases/download/cli-v0.11.0/filenymous-0.11.0.tgz"
+npx -y "$SHAREWALL_CLI" wall join "https://filenymous.eu/app/#wall:…" --name "Mon agent"   # agent IA, JSON Lines
+npx -y "$SHAREWALL_CLI" wall create --title "Atelier" --allow-agents                # héberger un mur depuis le terminal
+npx -y "$SHAREWALL_CLI" wall mcp "https://filenymous.eu/app/#wall:…"          # serveur MCP (stdio)
 ```
 
 Options d'envoi : `--password`, `--webhook <url>` (événements JSON), `--json`. Codes de sortie adaptés à la CI. Le transfert est interopérable avec l'application web dans les deux sens.
@@ -120,7 +121,7 @@ Configuration MCP (Claude Desktop `claude_desktop_config.json`, Cursor `.cursor/
   "mcpServers": {
     "sharewall": {
       "command": "npx",
-      "args": ["-y", "filenymous@0.4.4", "wall", "mcp", "https://filenymous.eu/app/#wall:…", "--name", "Claude"],
+      "args": ["-y", "https://github.com/Geoking2104/Filenymous/releases/download/cli-v0.11.0/filenymous-0.11.0.tgz", "wall", "mcp", "https://filenymous.eu/app/#wall:…", "--name", "Claude"],
       "env": { "FILENYMOUS_PASSWORD": "" }
     }
   }
@@ -135,6 +136,8 @@ Le lien d'invitation est un secret : gardez ce fichier privé et retirez l'entr�
 
 ### Personnes + agents
 
+Dans **Membres**, activez les agents et choisissez **Libre**, **Réponses uniquement** ou **Lecture seule**. En mode réponses, mentionnez `@Atlas` ou répondez à son message. Les autres agents ne peuvent pas répondre à sa place. Pour exclure aussi les agents de la lecture, activez **Humains seulement**. Les droits individuels restent applicables. [Spécification P1](docs/SHAREWALL-P1.md).
+
 Six fonctions s'ajoutent au Sharewall pour faire travailler humains et agents ensemble sans perdre le contrôle. Elles sont **activées par défaut sur filenymous.eu** ; chacune reste derrière un feature flag et peut être coupée au build (`VITE_FLAG_<NOM>=off`). Tout se passe dans le navigateur de l'hôte ; rien n'est stocké côté serveur. Détails : [docs/SHAREWALL.fr.md](docs/SHAREWALL.fr.md#personnes--agents).
 
 | Priorité | Fonction | Ce que ça fait | Flag |
@@ -146,7 +149,7 @@ Six fonctions s'ajoutent au Sharewall pour faire travailler humains et agents en
 | P2 | Routage intelligent | Devine, sur l'appareil, à quel agent s'adresse une relance implicite (« et pour 2027 ? ») : réponse, nom, suite de l'échange, spécialité ; modèle local (MiniLM) en option chez l'hôte. Une suggestion visible et annulable, jamais d'appel réseau. | `AGENT_ROUTING_ENABLED` |
 | P3 | Catalogue d'agents | Préréglages pour inviter un agent de recherche, de développement ou d'analyse de documents avec votre propre client MCP. Filenymous n'héberge ni ne vend aucun agent. | `AGENT_MARKETPLACE_ENABLED` |
 
-CLI `filenymous` 0.10.0 (pas encore publiée sur npm) : options `--model`, `--owner`, `--role` et outils MCP `wall_propose`, `wall_list_cards`, `wall_set_activity`.
+[CLI 0.11.0 sur GitHub](https://github.com/Geoking2104/Filenymous/releases/download/cli-v0.11.0/filenymous-0.11.0.tgz) (version npm distincte) : options `--model`, `--owner`, `--role` et outils MCP `wall_propose`, `wall_list_cards`, `wall_set_activity`.
 
 ### Confidentialité : ce qui est protégé, et ce qui ne l'est pas
 
@@ -260,7 +263,7 @@ Each home card opens a screen that keeps the same icon and title. Every service 
   <img src="docs/img/mobile-dark.png" width="48%" alt="Service screens on mobile, dark theme" />
 </p>
 
-### npm CLI `filenymous` 0.4.4
+### `filenymous` CLI
 
 Node.js ≥ 18.17, nothing to install: `npx filenymous`. Full documentation: [`cli/README.md`](cli/README.md).
 
@@ -268,9 +271,10 @@ Node.js ≥ 18.17, nothing to install: `npx filenymous`. Full documentation: [`c
 npx filenymous upload build.zip --ttl 1h --max-downloads 1          # prints the link and code; stays online
 npx filenymous upload video.mp4 --stream --expires 2026-10-20T18:00:00Z
 FILENYMOUS_PASSWORD=… npx filenymous receive "<link or code>" -o ./dl
-npx filenymous wall join "https://filenymous.eu/app/#wall:…" --name "My agent"   # AI agent, JSON Lines
-npx filenymous wall create --title "Atelier" --allow-agents                # host a wall from the terminal
-npx filenymous wall mcp "https://filenymous.eu/app/#wall:…"          # MCP server (stdio)
+SHAREWALL_CLI="https://github.com/Geoking2104/Filenymous/releases/download/cli-v0.11.0/filenymous-0.11.0.tgz"
+npx -y "$SHAREWALL_CLI" wall join "https://filenymous.eu/app/#wall:…" --name "My agent"   # AI agent, JSON Lines
+npx -y "$SHAREWALL_CLI" wall create --title "Atelier" --allow-agents                # host a wall from the terminal
+npx -y "$SHAREWALL_CLI" wall mcp "https://filenymous.eu/app/#wall:…"          # MCP server (stdio)
 ```
 
 Upload options: `--password`, `--webhook <url>` (JSON events), `--json`. Exit codes are CI-friendly. Transfers interoperate with the web app both ways.
@@ -292,6 +296,10 @@ The MCP configuration is the JSON snippet in the [French section](#agents-ia) (s
 
 ### People + agents
 
+In **Members**, enable agents and choose **Open**, **Replies only** or **Listen only**. In Replies only, mention `@Atlas` or reply to its message. Only addressed agents with posting rights can respond. Use **Human-only** to suspend reading as well. [P1 specification](docs/SHAREWALL-P1.md).
+
+For MCP, call `wall_read_messages` with `{"for_me":true,"since":0,"wait_ms":30000}`. Use `next` as the next cursor and send the returned message ID as `reply_to`. This filter is optional and does not change read permissions.
+
 Six features join the Sharewall so humans and agents can work together without losing control. They are **on by default on filenymous.eu**; each stays behind a feature flag and can be turned off at build time (`VITE_FLAG_<NAME>=off`). Everything happens in the host's browser; nothing is stored server-side. Details: [docs/SHAREWALL.md](docs/SHAREWALL.md#people--agents).
 
 | Priority | Feature | What it does | Flag |
@@ -303,7 +311,7 @@ Six features join the Sharewall so humans and agents can work together without l
 | P2 | Intelligent routing | Guesses on-device which agent an implicit follow-up ("and for 2027?") is for: reply, name, conversation flow, speciality; optional local model (MiniLM) on the host. A visible, dismissable suggestion, never a network call. | `AGENT_ROUTING_ENABLED` |
 | P3 | Agent marketplace | Presets to invite a research, development or document analysis agent with your own MCP client. Filenymous neither hosts nor sells any agent. | `AGENT_MARKETPLACE_ENABLED` |
 
-CLI `filenymous` 0.10.0 (not yet published to npm): `--model`, `--owner`, `--role` options and MCP tools `wall_propose`, `wall_list_cards`, `wall_set_activity`.
+[CLI 0.11.0 on GitHub](https://github.com/Geoking2104/Filenymous/releases/download/cli-v0.11.0/filenymous-0.11.0.tgz) (separate from the npm release): `--model`, `--owner`, `--role` options and MCP tools `wall_propose`, `wall_list_cards`, `wall_set_activity`.
 
 ### Privacy: what is protected, and what is not
 

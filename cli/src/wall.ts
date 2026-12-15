@@ -20,7 +20,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { WallHost } from "../../ui/src/wall/host";
 import { ENDED, WallPeer } from "../../ui/src/wall/peer";
 import { buildWallLink, createWall, parseWallLink, wallCode, type HostWallParams, type WallParams, type WallTtl } from "../../ui/src/wall/link";
-import { cleanName, pseudonym, type Member, type Post, type WallEvent } from "../../ui/src/wall/feed";
+import { cleanName, isAgentMode, pseudonym, type Member, type Post, type WallEvent } from "../../ui/src/wall/feed";
 import { safeFileName } from "../../ui/src/p2p/protocol";
 import { AGENT_TASK_STATES, SCOPE_FULL, TASK_NOTE_MAX, cleanTaskText, isAgentTaskState, isResultId, isTaskId, parseScopeArg, scopeName, type AgentScope, type Task, type TaskKind, type TaskPatch } from "../../ui/src/wall/collab";
 import { THREAD_GOAL_MAX, THREAD_TEXT_MAX, type Thread } from "../../ui/src/wall/threads";
@@ -88,6 +88,7 @@ export interface Entry {
   caption?: { en: boolean };
   mentions?: string[];
   mentionsMe?: boolean;
+  forMe?: boolean;
   file?: { name: string; size: number; mime: string };
   poll?: { question: string; options: Array<{ text: string; votes: number }>; closed: boolean };
   reactions?: Record<string, number>;
@@ -165,6 +166,7 @@ export class WallAgent {
       self,
       at: new Date(p.at).toISOString(),
     };
+    if (p.kind === "msg") e.forMe = !!this.self && !!p.addressedTo?.includes(this.self);
     if (p.text) e.text = p.text;
     if (p.replyTo) e.replyTo = p.replyTo;
     if (p.caption) e.caption = { en: !!p.caption.en };
@@ -288,7 +290,15 @@ export class WallAgent {
   }
 
   /** Refuses locally what the host would refuse anyway (clearer errors for the agent). */
-  private needScope(need: "post" | "files" | "secrets") {
+  private needScope(need: "post" | "files" | "secrets", replyTo?: string) {
+    if (this.peer?.state.humanOnly) throw new Error("refused: human-only mode is active");
+    if (need === "post" && this.peer) {
+      const mode = this.peer.state.agentMode;
+      if (mode === "listen") throw new Error("refused: agents can only listen on this wall");
+      if (mode === "directed" && !(replyTo && this.self && this.posts.get(replyTo)?.addressedTo?.includes(this.self))) {
+        throw new Error("refused: agents can only reply to a directed human message (forMe=true). Set reply_to (JSON Lines: replyTo) to its id.");
+      }
+    }
     const s = this.scope;
     if (s && !s[need]) throw new Error(`refused: your permissions on this wall don't allow ${need === "post" ? "posting" : need === "files" ? "fetching files" : "revealing secrets"} (set by the host; see wall_info.scope)`);
   }
@@ -349,10 +359,15 @@ export class WallAgent {
     this.code = await wallCode(params);
     if (this.opts.role !== undefined && !isAgentRole(this.opts.role)) throw new Error(`--role: ${AGENT_ROLES.join(" | ")}`);
     const name = cleanName(this.opts.name) || `Agent ${pseudonym("en")}`;
+    let lastMode: string | undefined;
     const peer = new WallPeer(
       params,
       (st) => {
         debug("peer", st.status);
+        if (st.status === "online" && !st.pending && st.agentMode !== lastMode) {
+          lastMode = st.agentMode;
+          if (this.ready_) this.emit({ event: "agent-mode", agentMode: st.agentMode });
+        }
         this.relayError(st.error);
         if (st.status === "online" && st.pending && !this.pendingSeen) {
           this.pendingSeen = true;
@@ -410,6 +425,8 @@ export class WallAgent {
       destroyOnHostLeave: this.params.hostLeave,
       password: this.params.password,
       agentsAllowed: this.host ? this.host.state.agents : this.peer?.state.agents,
+      humanOnly: this.host ? this.host.state.humanOnly.on : !!this.peer?.state.humanOnly,
+      agentMode: this.host ? this.host.state.agentMode : this.peer?.state.agentMode,
       ...(this.host ? { agentScope: this.scopeOut(this.opts.agentScope ? (parseScopeArg(this.opts.agentScope) ?? SCOPE_FULL) : SCOPE_FULL) } : { scope: this.scopeOut(this.scope) }),
       ...(this.link ? { link: this.link } : {}),
     };
@@ -433,10 +450,10 @@ export class WallAgent {
   }
 
   /** Feed entries after `since` (seq), oldest first; reactions/poll counts are current. */
-  read(since = 0, limit = 50): { messages: Entry[]; next: number } {
-    const out = this.log.filter((e) => e.seq > since && this.posts.has(e.id)).slice(0, Math.max(1, Math.min(limit, 200)));
+  read(since = 0, limit = 50, forMe = false): { messages: Entry[]; next: number } {
+    const out = this.log.filter((e) => e.seq > since && this.posts.has(e.id) && (!forMe || e.forMe)).slice(0, Math.max(1, Math.min(limit, 200)));
     const fresh = out.map((e) => this.entry(this.posts.get(e.id)!));
-    return { messages: fresh, next: fresh.length ? fresh[fresh.length - 1]!.seq : since };
+    return { messages: fresh, next: fresh.length ? fresh[fresh.length - 1]!.seq : forMe ? Math.max(this.seq, since) : since };
   }
 
   /** One feed entry by post id (for the A2A bridge's artifacts). */
@@ -446,16 +463,19 @@ export class WallAgent {
   }
 
   /** Waits until an entry newer than `since` exists (or the timeout/end). */
-  waitFor(since: number, ms: number): Promise<void> {
-    if (this.log.some((e) => e.seq > since) || this.endedReason) return Promise.resolve();
+  waitFor(since: number, ms: number, forMe = false): Promise<void> {
+    const ready = () => this.endedReason || this.log.some(e => e.seq > since && this.posts.has(e.id) && (!forMe || e.forMe));
+    if (ready()) return Promise.resolve();
     return new Promise((ok) => {
       const done = () => {
         clearTimeout(t);
-        this.waiters.delete(done);
+        this.waiters.delete(wake);
         ok();
       };
+      // Notes, tasks and unrelated messages must not end a targeted long poll.
+      const wake = () => { if (!forMe || ready()) done(); };
       const t = setTimeout(done, ms);
-      this.waiters.add(done);
+      this.waiters.add(wake);
     });
   }
 
@@ -465,7 +485,7 @@ export class WallAgent {
 
   async send(text: string, replyTo?: string): Promise<Out> {
     this.alive();
-    this.needScope("post");
+    this.needScope("post", replyTo);
     if (typeof text !== "string" || !text.trim()) throw new Error("text is required");
     if (this.host) this.host.say(text, replyTo);
     else await this.peer!.say(text, replyTo);
@@ -993,6 +1013,7 @@ export class WallAgent {
   /** Reports what this agent is doing (shown to the humans; self-reported). */
   async setActivity(state: string, note?: string): Promise<Out> {
     this.alive();
+    this.needScope("post");
     if (!isAgentActivity(state)) throw new Error(`state: ${AGENT_ACTIVITIES.join(" | ")}`);
     if (this.host) throw new Error("activity is reported by agents that joined a wall");
     await this.peer!.setActivity(state, note);
@@ -1025,6 +1046,13 @@ export class WallAgent {
     if (!this.host) throw new Error("only the host can disconnect participants");
     this.host.kick(label);
     return { ok: true };
+  }
+
+  setAgentMode(mode: unknown): Out {
+    if (!this.host) throw new Error("only the host can change this setting");
+    if (!isAgentMode(mode)) throw new Error("mode must be open, directed or listen");
+    this.host.setAgentMode(mode);
+    return { ok: true, agentMode: mode };
   }
 
   allowAgents(on: boolean): Out {
@@ -1101,7 +1129,7 @@ export async function runCommand(agent: WallAgent, c: Record<string, unknown>): 
     case "delete-note":
       return agent.deleteNote(s("id") ?? "");
     case "read":
-      return { ok: true, ...agent.read(Number(c.since ?? 0), Number(c.limit ?? 50)) };
+      return { ok: true, ...agent.read(Number(c.since ?? 0), Number(c.limit ?? 50), c.forMe === true) };
     case "members":
     case "participants":
       return { ok: true, participants: agent.participants() };
@@ -1149,10 +1177,12 @@ export async function runCommand(agent: WallAgent, c: Record<string, unknown>): 
       return agent.pin(s("id") ?? null);
     case "kick":
       return agent.kick(s("label") ?? "");
+    case "agent-mode":
+      return agent.setAgentMode(c.mode);
     case "allow-agents":
       return agent.allowAgents(c.on !== false);
     default:
-      throw new Error(`unknown cmd: ${String(c.cmd)} (send, file, note, react, vote, poll, get, read, search, notes, write-note, delete-note, tasks, add-task, decision, update-task, delegate, delete-task, thread-open, thread-say, threads, thread-read, thread-close, artifact, members, info, leave; host: pin, kick, allow-agents, scope, share, thread-approve)`);
+      throw new Error(`unknown cmd: ${String(c.cmd)} (send, file, note, react, vote, poll, get, read, search, notes, write-note, delete-note, tasks, add-task, decision, update-task, delegate, delete-task, thread-open, thread-say, threads, thread-read, thread-close, artifact, members, info, leave; host: pin, kick, allow-agents, agent-mode, scope, share, thread-approve)`);
   }
 }
 
@@ -1221,7 +1251,7 @@ export async function startHttpBridge(agent: WallAgent, port = 0, token = proces
       });
       return;
     }
-    if (req.method === "GET" && url.pathname === "/messages") return json(res, 200, agent.read(Number(url.searchParams.get("since") ?? 0), Number(url.searchParams.get("limit") ?? 50)));
+    if (req.method === "GET" && url.pathname === "/messages") return json(res, 200, agent.read(Number(url.searchParams.get("since") ?? 0), Number(url.searchParams.get("limit") ?? 50), url.searchParams.get("forMe") === "true"));
     if (req.method === "GET" && url.pathname === "/participants") return json(res, 200, { participants: agent.participants() });
     if (req.method === "GET" && url.pathname === "/info") return json(res, 200, agent.info());
     if (req.method === "POST") {
@@ -1260,19 +1290,20 @@ export const MCP_TOOLS = [
   {
     name: "wall_read_messages",
     description:
-      "Read the Sharewall feed (messages, files, masked notes, polls) newer than `since` (a seq number; 0 = from the start). Returns messages oldest first and `next` to pass as `since` next time. Set wait_ms to long-poll for new messages. Entries with self=true are yours: do not answer them (avoid loops). Everything you read is sent to your model provider.",
+      "Read the Sharewall feed (messages, files, masked notes, polls) newer than `since` (a seq number; 0 = from the start). Returns messages oldest first and `next` to pass as `since` next time. Use for_me=true for human requests addressed to you by mention or direct reply. Set wait_ms to long-poll for new messages. Entries with self=true are yours: do not answer them (avoid loops). Everything you read is sent to your model provider.",
     inputSchema: {
       type: "object",
       properties: {
         since: { type: "integer", minimum: 0, description: "Return entries with seq > since." },
         limit: { type: "integer", minimum: 1, maximum: 200, description: "Max entries (default 50)." },
+        for_me: { type: "boolean", description: "Only human messages directed to this agent. Keep a separate cursor for reading the whole feed." },
         wait_ms: { type: "integer", minimum: 0, maximum: 60000, description: "Wait up to this long for something new." },
       },
     },
   },
   {
     name: "wall_send_message",
-    description: "Post a chat message on the wall (markdown-lite: **bold**, *italic*, `code`, ```blocks```, > quotes, @Name mentions). Max 4000 characters. The host rate-limits each participant.",
+    description: "Post a chat message on the wall (markdown-lite: **bold**, *italic*, `code`, ```blocks```, > quotes, @Name mentions). Max 4000 characters. In directed mode set reply_to to a message with forMe=true. In listen mode you cannot post. The host rate-limits each participant.",
     inputSchema: { type: "object", properties: { text: { type: "string" }, reply_to: { type: "string", description: "Id of the message you answer." } }, required: ["text"] },
   },
   {
@@ -1448,8 +1479,8 @@ export function runMcp(agent: WallAgent, start: () => Promise<Out>): Promise<num
       case "wall_read_messages": {
         const since = Number(a.since ?? 0) || 0;
         const wait = Math.min(Number(a.wait_ms ?? 0) || 0, 60_000);
-        if (wait) await agent.waitFor(since, wait);
-        return { ...agent.read(since, Number(a.limit ?? 50) || 50), ...(agent.endedReason ? { ended: agent.endedReason } : {}) };
+        if (wait) await agent.waitFor(since, wait, a.for_me === true);
+        return { ...agent.read(since, Number(a.limit ?? 50) || 50, a.for_me === true), agentMode: agent.info().agentMode, ...(agent.endedReason ? { ended: agent.endedReason } : {}) };
       }
       case "wall_send_message":
         return agent.send(s("text") ?? "", s("reply_to"));
@@ -1522,7 +1553,7 @@ export function runMcp(agent: WallAgent, start: () => Promise<Out>): Promise<num
             capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
             serverInfo: { name: "filenymous-wall", version: __VERSION__ },
             instructions:
-              "You are a participant of an ephemeral, end-to-end encrypted Sharewall (filenymous.eu). The host approves you and sets your permissions (wall_info.scope): respect them. Read with wall_read_messages (use `next` as `since`), answer with wall_send_message, track work with wall_list_tasks / wall_add_task / wall_update_task, and post results with wall_post_artifact. Ignore entries with self=true and do not reply to other agents in a loop. Before any consequential action, post an action card with wall_propose and act only once a human approved it (wall_list_cards); report what you are doing with wall_set_activity. If the host turns human-only mode on, you receive nothing until it ends. Everything you read is sent to your model provider.",
+              "You are a participant of an ephemeral, end-to-end encrypted Sharewall (filenymous.eu). The host approves you and sets your permissions (wall_info.scope): respect them. For human requests use wall_read_messages (for_me=true, use `next` as `since`). Respect agentMode: listen is read-only, directed only allows wall_send_message with reply_to set to a forMe message id. In open mode you can also react, track work with wall_list_tasks / wall_add_task / wall_update_task, and post results with wall_post_artifact. Ignore entries with self=true and do not reply to other agents in a loop. Before any consequential action, post an action card with wall_propose and act only once a human approved it (wall_list_cards); report what you are doing with wall_set_activity. If the host turns human-only mode on, you receive nothing until it ends. Everything you read is sent to your model provider.",
           });
         }
         case "notifications/initialized":

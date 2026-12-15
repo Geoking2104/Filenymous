@@ -21,6 +21,9 @@ describe("AgentsGuide", () => {
     await click(next);
     expect(q("wall-agents-guide-cli").textContent).not.toContain("TESTKEY");
     expect(q("wall-agents-guide-mcp").textContent).not.toContain("TESTKEY");
+    await click(q("wall-copy-agent-prompt"));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining("for_me=true"));
+    expect(writeText).not.toHaveBeenCalledWith(expect.stringContaining("TESTKEY"));
     await click(q("wall-agents-guide-copy-link"));
     expect(writeText).toHaveBeenLastCalledWith(LINK);
     const copyCli = q("wall-agents-guide-cli").nextElementSibling!;

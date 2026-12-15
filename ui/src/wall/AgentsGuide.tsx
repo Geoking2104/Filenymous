@@ -1,3 +1,4 @@
+import { WALL_CLI } from "./agents/catalog";
 /**
  * AgentsGuide: interactive 3-step didacticiel for integrating AI agents into a Sharewall.
  * Helps users understand how to connect agents (CLI / MCP) and what benefits to expect.
@@ -41,12 +42,12 @@ export function AgentsGuide({ open, onClose, inviteLink, agentsAllowed }: Agents
   const masked = `<${t("wall.agents.guide.linkPlaceholder")}>`;
   const realLink = inviteLink || masked;
   const shownLink = inviteLink && revealed ? inviteLink : masked;
-  const cliFor = (link: string) => `npx filenymous wall join "${link}" --name "Mon agent"`;
+  const cliFor = (link: string) => `npx -y ${WALL_CLI} wall join "${link}" --name "Mon agent"`;
   const mcpFor = (link: string) => `{
   "mcpServers": {
     "sharewall": {
       "command": "npx",
-      "args": ["-y", "filenymous@0.4.4", "wall", "mcp", "${link}", "--name", "Claude"],
+      "args": ["-y", "${WALL_CLI}", "wall", "mcp", "${link}", "--name", "Claude"],
       "env": { "FILENYMOUS_PASSWORD": "" }
     }
   }
@@ -83,6 +84,10 @@ export function AgentsGuide({ open, onClose, inviteLink, agentsAllowed }: Agents
         <>
           <p>{t("wall.agents.guide.step2Body")}</p>
           {linkTools}
+          <button type="button" className="pz-btn pz-btn-ghost" data-testid="wall-copy-agent-prompt" onClick={() => copy(t("wall.agents.guide.prompt"), "prompt")}>
+            {copied === "prompt" ? t("common.copied") : t("wall.agents.guide.copyPrompt")}
+          </button>
+          <p className="sw-small">{t("wall.agents.guide.promptHint")}</p>
           <h4>{t("wall.agents.guide.cliTitle")}</h4>
           <pre className="sw-code" data-testid="wall-agents-guide-cli">{cliCmd}</pre>
           <button type="button" className="pz-btn pz-btn-ghost" onClick={() => copy(cliFor(realLink), "cli")}>

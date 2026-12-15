@@ -9,6 +9,8 @@ import { cleanBoardElement, cleanTask, cleanTaskText, isAgentTaskState, isResult
 import { safeFileName } from "../p2p/protocol";
 import {
   MAX_LIVE,
+  isAgentMode,
+  type AgentMode,
   MAX_MSG_CHARS,
   POLL_MAX,
   cleanLive,
@@ -84,7 +86,7 @@ export type WallMessage =
   // both directions: media signaling for live streams, inside the sealed channel
   | RtcMessage
   // host → peer
-  | { t: "welcome"; label: string; expiresAt: number; burn: boolean; hostLeave: boolean; agents: boolean; media: boolean; title?: string; pending?: boolean; feat?: number }
+  | { t: "welcome"; label: string; expiresAt: number; burn: boolean; hostLeave: boolean; agents: boolean; agentMode?: AgentMode; media: boolean; title?: string; pending?: boolean; feat?: number }
   | { t: "members"; members: Member[] }
   | { t: "post"; post: Post }
   | { t: "unpost"; id: string }
@@ -94,7 +96,7 @@ export type WallMessage =
   | { t: "live-fail"; reason: string }
   | { t: "typing-by"; label: string }
   | { t: "burst-by"; label: string; kind: BurstKind }
-  | { t: "settings"; agents: boolean }
+  | { t: "settings"; agents: boolean; agentMode?: AgentMode }
   | { t: "notice"; code: string; retryMs?: number }
   | { t: "kick"; reason: KickReason }
   | { t: "put-ok"; uid: number; id: string }
@@ -294,7 +296,7 @@ export function parseWallMessage(m: unknown): WallMessage | null {
     }
     case "welcome":
       return isLabel(o.label) && int(o.expiresAt) && typeof o.burn === "boolean" && typeof o.hostLeave === "boolean" && typeof o.agents === "boolean" && typeof o.media === "boolean"
-        ? { t: "welcome", label: o.label, expiresAt: o.expiresAt as number, burn: o.burn, hostLeave: o.hostLeave, agents: o.agents, media: o.media, title: typeof o.title === "string" && o.title.length <= 1024 ? sanitizeWallTitle(o.title) : "", ...(o.pending === true ? { pending: true } : {}), ...(int(o.feat, 1) && (o.feat as number) < 1000 ? { feat: o.feat as number } : {}) }
+        ? { t: "welcome", label: o.label, expiresAt: o.expiresAt as number, burn: o.burn, hostLeave: o.hostLeave, agents: o.agents, ...(isAgentMode(o.agentMode) ? { agentMode: o.agentMode } : {}), media: o.media, title: typeof o.title === "string" && o.title.length <= 1024 ? sanitizeWallTitle(o.title) : "", ...(o.pending === true ? { pending: true } : {}), ...(int(o.feat, 1) && (o.feat as number) < 1000 ? { feat: o.feat as number } : {}) }
         : null;
     case "members": {
       if (!Array.isArray(o.members) || o.members.length > 64) return null;
@@ -326,7 +328,7 @@ export function parseWallMessage(m: unknown): WallMessage | null {
     case "burst-by":
       return isLabel(o.label) && BURST_KINDS.has(o.kind as string) ? { t: "burst-by", label: o.label, kind: o.kind as BurstKind } : null;
     case "settings":
-      return typeof o.agents === "boolean" ? { t: "settings", agents: o.agents } : null;
+      return typeof o.agents === "boolean" ? { t: "settings", agents: o.agents, ...(isAgentMode(o.agentMode) ? { agentMode: o.agentMode } : {}) } : null;
     case "kick":
       return o.reason === "kicked" || o.reason === "agents-off" ? { t: "kick", reason: o.reason } : null;
     case "put-ok":
