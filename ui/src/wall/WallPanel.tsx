@@ -1,4 +1,5 @@
 import { AgentThreads } from "./AgentThreads";
+import { WallCapabilities, WallGuideButton } from "./WallCapabilities";
 import { LocalAiTools } from "./LocalAiTools";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -61,14 +62,17 @@ export function WallHostPanel({ hash }: { hash: string }) {
   if (!params) {
     if (hash !== "#wall-new") return null;
     return (
-      <CreateForm
-        onCreate={(p, pw, agents) => {
-          history.replaceState(null, "", buildHostLink(baseUrl(), p));
-          setPassword(pw);
-          setAllowAgents(agents);
-          setParams(p);
-        }}
-      />
+      <div className="sw-setup">
+        <CreateForm
+          onCreate={(p, pw, agents) => {
+            history.replaceState(null, "", buildHostLink(baseUrl(), p));
+            setPassword(pw);
+            setAllowAgents(agents);
+            setParams(p);
+          }}
+        />
+        <WallCapabilities />
+      </div>
     );
   }
   if (isExpired(params)) return <Ended status="expired" />;
@@ -99,6 +103,7 @@ function CreateForm({ onCreate }: { onCreate: (p: HostWallParams, password: stri
     <form className="v3-result sw" data-testid="wall-create" onSubmit={submit}>
       <div className="v3-step">{t("wall.createTitle")}</div>
       <p className="v3-muted">{t("wall.createIntro")}</p>
+      <WallGuideButton />
       <label className="v3-field sw-field">
         <span>{t("wall.nameLabel")}</span>
         <input

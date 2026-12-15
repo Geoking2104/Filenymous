@@ -34,6 +34,7 @@ import ReportInboxPanel from "../report/ReportInboxPanel";
 import ReportFollowPanel from "../report/ReportFollowPanel";
 import "../report/report.css";
 import { WallHostPanel, WallPeerPanel } from "../wall/WallPanel";
+import { WallGuideButton } from "../wall/WallCapabilities";
 import { ConfirmDialogHost, confirmLeave } from "./confirmLeave";
 import "./home.css";
 import { BookmarkLink } from "../document/BookmarkBar";
@@ -417,6 +418,7 @@ export default function HomeApp({ hash }: { hash: string }) {
             </div>
             <p className="pz-service-lead">{t("home.wall.lead")}</p>
             <Benefits prefix="home.wall" />
+            <WallGuideButton />
             <a className="pz-btn pz-btn-block" href="#wall-new" data-testid="wall-entry">{t("home.wall.cta")}</a>
           </article>
           <article className="pz-service pz-service--safe" data-service="safe" aria-labelledby="svc-safe" data-testid="safe-card">
