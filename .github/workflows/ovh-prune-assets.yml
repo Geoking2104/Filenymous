@@ -14,6 +14,10 @@ on:
         description: "builds to keep (git refs, space-separated)"
         required: true
         default: "main"
+      async_relay:
+        description: "Match the async relay setting of the deployed UI"
+        type: boolean
+        default: false
       grace_days:
         description: "also keep remote files modified in the last N days"
         required: true
@@ -41,15 +45,16 @@ jobs:
       - name: Build keep-list builds
         env:
           REFS: ${{ inputs.refs }}
+          # Vite includes the explicit flag in the bundle even when disabled.
+          VITE_FLAG_ASYNC_RELAY_ENABLED: ${{ inputs.async_relay && 'on' || 'off' }}
         run: |
-          (cd ui && npm ci --no-audit --no-fund)
           KEEP=""
           for r in $REFS; do
             d="/tmp/keep-$(git rev-parse --short "$r")"
             # --detach: a branch name such as "main" may already be checked out here.
             git worktree add --detach "$d" "$(git rev-parse "$r^{commit}")"
-            ln -s "$PWD/ui/node_modules" "$d/ui/node_modules"
-            (cd "$d/ui" && npx vite build --base=/app/ > /dev/null)
+            # Use each ref's lockfile and the same prebuild as deploy-ovh-ui.
+            (cd "$d/ui" && npm ci --no-audit --no-fund && npm run build -- --base=/app/)
             KEEP="$KEEP --keep-dist $d/ui/dist"
           done
           echo "KEEP=$KEEP" >> "$GITHUB_ENV"
