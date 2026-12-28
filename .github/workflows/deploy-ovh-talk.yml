@@ -1,8 +1,7 @@
 name: Deploy Talk → OVH (filenymous.eu/talk)
 
 # Manual only. Builds the Talk app with base /talk/ and uploads it over SFTP
-# to /home/filenyb/www/talk. Requires the Talk source at talk/ in this repo,
-# or set the working-directory below to the correct path.
+# to /home/filenyb/www/talk. Requires the Talk source at talk/ in this repo.
 on:
   workflow_dispatch:
     inputs:
@@ -51,4 +50,5 @@ jobs:
         run: |
           DIST=$(ls -d talk/dist talk/.output/public 2>/dev/null | head -1)
           if [ -z "$DIST" ]; then echo "No dist found"; exit 1; fi
+          cp deploy/ovh-talk/.htaccess "$DIST/.htaccess"
           node scripts/deploy-ovh-sftp.mjs --dist "$DIST" --remote /home/filenyb/www/talk --merge ${{ inputs.backup == false && '--no-backup' || '' }}
