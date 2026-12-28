@@ -1,0 +1,8 @@
+{
+  "name": "filenymous-talk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "echo 'Build the full Talk app from the workspace with --base=/talk/ and place the output in dist/' && exit 0"
+  }
+}
