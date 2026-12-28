@@ -1,0 +1,54 @@
+name: Deploy Talk → OVH (filenymous.eu/talk)
+
+# Manual only. Builds the Talk app with base /talk/ and uploads it over SFTP
+# to /home/filenyb/www/talk. Requires the Talk source at talk/ in this repo,
+# or set the working-directory below to the correct path.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Git ref to deploy"
+        default: "main"
+        required: true
+      backup:
+        description: "per-file backups of overwritten talk files"
+        type: boolean
+        default: true
+
+env:
+  ONNXRUNTIME_NODE_INSTALL_CUDA: skip
+
+concurrency:
+  group: deploy-ovh-talk
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build Talk (base /talk/)
+        working-directory: talk
+        run: |
+          if [ ! -f package.json ]; then
+            echo "No talk/package.json found. Place the Talk app at talk/ or adjust the working-directory."
+            exit 1
+          fi
+          npm ci --no-audit --no-fund
+          npm run build -- --base=/talk/
+          ls -la dist dist/assets 2>/dev/null | head -20 || ls -la .output 2>/dev/null | head -20
+      - name: Install deploy dependencies
+        working-directory: scripts
+        run: npm ci --no-audit --no-fund
+      - name: Upload to OVH over SFTP
+        env:
+          OVH_SFTP_PASS: ${{ secrets.OVH_SFTP_PASS }}
+        run: |
+          DIST=$(ls -d talk/dist talk/.output/public 2>/dev/null | head -1)
+          if [ -z "$DIST" ]; then echo "No dist found"; exit 1; fi
+          node scripts/deploy-ovh-sftp.mjs --dist "$DIST" --remote /home/filenyb/www/talk --merge ${{ inputs.backup == false && '--no-backup' || '' }}
