@@ -3,6 +3,19 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "echo 'Build the full Talk app from the workspace with --base=/talk/ and place the output in dist/' && exit 0"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "@tanstack/react-router": "^1.170.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "vite": "^7.0.0",
+    "typescript": "^5.9.0"
   }
 }
