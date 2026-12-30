@@ -181,7 +181,7 @@ export function CircleDesk({ id, talk }: { id: string; talk: TalkState }) {
       setDraft("");
       return;
     }
-    sendMessage(circle!.id, draft, replyTo ?? undefined, direct);
+    guardedSend(circle!.id, draft, replyTo ?? undefined, direct);
     setDraft("");
     setReplyTo(null);
   }
@@ -763,7 +763,7 @@ export function CircleDesk({ id, talk }: { id: string; talk: TalkState }) {
               </span>
               {role === "organisateur" && member.id !== talk.me.id ? (
                 <span className="flex flex-wrap justify-end gap-1">
-                  <Button variant="quiet" onClick={() => setMemberRole(circle.id, member.id, member.role === "organisateur" ? "membre" : "organisateur")}>
+                  <Button variant="quiet" onClick={() => guardedSetRole(circle.id, member.id, member.role === "organisateur" ? "membre" : "organisateur")}>
                     {member.role === "organisateur" ? t("conv.demote") : t("conv.promote")}
                   </Button>
                   <Button variant="quiet" onClick={() => setMemberMuted(circle.id, member.id, !member.muted)}>
