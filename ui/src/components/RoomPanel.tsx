@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 76a8a5149bb7d13ac7fd132437591d9bd3f8f208)/**
+/**
  * RoomPanel — redesigned navigation
  * Lobby (create/join/configure) → Inside hub with sub-tabs:
  * Library | People | Send | Chat | Invite

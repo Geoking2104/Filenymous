@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: 819f3796be862efb5602222de7d8b3b7dfe62e21)/**
+/**
  * Filenymous UX v3 — unified shell (i18n + real panel hooks)
  */
 
@@ -175,7 +175,7 @@ export default function AppUxV3() {
             )}
           </aside>
         )}
-<a className="v3-enterprise-link" href="#confidentialite-entreprises">
+        <a className="v3-enterprise-link" href="#confidentialite-entreprises">
           <span>Pour les entreprises</span>
           <strong>Confidentialité, RGPD et échange souverain</strong>
           <small>Comprendre l’exposition au CLOUD Act et découvrir les cas d’usage →</small>

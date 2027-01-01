@@ -1,4 +1,4 @@
-successfully downloaded text file (SHA: eec08bab1f0a733ab1c39731e2474b867321f321)const USE_CASES = [
+const USE_CASES = [
   {
     sector: "Direction, juridique & M&A",
     title: "Partager sans créer une data room permanente",
