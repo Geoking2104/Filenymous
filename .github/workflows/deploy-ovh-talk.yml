@@ -4,6 +4,10 @@ name: Deploy Talk → OVH (filenymous.eu/talk)
 # to /home/filenyb/www/talk. Requires the Talk source at talk/ in this repo.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["talk/**", "deploy/ovh-talk/**", ".github/workflows/deploy-ovh-talk.yml"]
+  workflow_dispatch:
     inputs:
       ref:
         description: "Git ref to deploy"

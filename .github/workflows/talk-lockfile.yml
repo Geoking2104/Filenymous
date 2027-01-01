@@ -1,0 +1,44 @@
+name: Talk lockfile
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["talk/package.json"]
+
+permissions:
+  contents: write
+
+jobs:
+  lockfile:
+    name: Generate and commit talk/package-lock.json
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate the lockfile with npm
+        working-directory: talk
+        run: |
+          set +e
+          npm install --no-audit --no-fund
+          code=$?
+          if [ "$code" != "0" ]; then
+            echo "npm install failed (exit $code), retrying with --legacy-peer-deps..."
+            npm install --no-audit --no-fund --legacy-peer-deps
+            code=$?
+          fi
+          exit "$code"
+      - name: Commit the lockfile if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet -- talk/package-lock.json; then
+            echo "No lockfile changes to commit."
+          else
+            git add talk/package-lock.json
+            git commit -m "chore(talk): regenerate package-lock.json from package.json"
+            git push
+            echo "Lockfile committed to main."
+          fi
