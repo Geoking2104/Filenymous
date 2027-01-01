@@ -16,7 +16,7 @@ export const SITE = {
   relay: "wss://www.opendpe.net/filenymous-signal/",
   vaultApi: "https://www.opendpe.net/filenymous-signal/api/v1/secrets",
   license: "MIT",
-  updated: "2026-12-14",
+  updated: "2027-01-01",
 };
 
 export const abs = (path) => SITE.origin + path;
@@ -29,7 +29,7 @@ export const FEATURES = [
     cta: { fr: "#", en: "#" },
     fr: {
       name: "Transfert direct de fichiers",
-      title: "Transfert de fichiers chiffré de bout en bout, sans stockage — Filenymous",
+      title: "Transfert de fichiers chiffré, sans stockage serveur",
       description: "Un AirDrop pour le web : envoyez un ou plusieurs fichiers de navigateur à navigateur (WebRTC), sur tout appareil, chiffrés AES-256-GCM, sans compte, sans limite de taille et sans stockage serveur.",
       lead: "Envoyez un ou plusieurs fichiers directement du navigateur de l’expéditeur à celui du destinataire, par un lien, un QR code ou un code court.",
       facts: [
@@ -50,7 +50,7 @@ export const FEATURES = [
     },
     en: {
       name: "Direct file transfer",
-      title: "End-to-end encrypted file transfer with no storage — Filenymous",
+      title: "Encrypted peer-to-peer file transfer, no storage",
       description: "AirDrop for the web: send one or more files browser-to-browser (WebRTC), on any device, AES-256-GCM encrypted, no account, no size limit and no server storage.",
       lead: "Send one or more files straight from the sender’s browser to the recipient’s, with a link, a QR code or a short code.",
       facts: [
@@ -76,7 +76,7 @@ export const FEATURES = [
     cta: { fr: "#drop-new", en: "#drop-new" },
     fr: {
       name: "Dropzone (recevoir des fichiers)",
-      title: "Dropzone : recevez des fichiers chiffrés sans compte — Filenymous",
+      title: "Dropzone : recevoir des fichiers chiffrés, sans compte",
       description: "Créez un lien de dépôt pour que vos contacts vous envoient des fichiers en pair-à-pair, chiffrés, avec mot de passe et expiration optionnels.",
       lead: "Un lien de dépôt pour que vos contacts vous envoient leurs fichiers, qui arrivent directement sur votre appareil.",
       facts: [
@@ -90,7 +90,7 @@ export const FEATURES = [
     },
     en: {
       name: "Dropzone (receive files)",
-      title: "Dropzone: receive encrypted files with no account — Filenymous",
+      title: "Dropzone: receive encrypted files with no account",
       description: "Create a drop link so your contacts can send you files peer-to-peer, encrypted, with optional password and expiry.",
       lead: "A drop link so your contacts can send you their files, which land directly on your device.",
       facts: [
@@ -109,7 +109,7 @@ export const FEATURES = [
     cta: { fr: "#secret-new", en: "#secret-new" },
     fr: {
       name: "Secret à usage unique",
-      title: "Envoyer un mot de passe ou une clé d’API en lien à usage unique — Filenymous",
+      title: "Envoyer un mot de passe par lien à usage unique",
       description: "Partagez un mot de passe, une clé d’API ou un code par un lien chiffré dans le navigateur qui s’autodétruit à la première lecture.",
       lead: "Mot de passe, clé d’API, code d’accès : transmis une seule fois, chiffré dans votre navigateur.",
       facts: [
@@ -148,7 +148,7 @@ export const FEATURES = [
     cta: { fr: "#safe", en: "#safe" },
     fr: {
       name: "Coffre-fort P2P",
-      title: "Coffre-fort de mots de passe pair-à-pair, chiffré dans le navigateur — Filenymous",
+      title: "Coffre-fort P2P de mots de passe chiffré, sans compte",
       description: "Un coffre-fort de mots de passe, notes, clés d’API et fichiers stocké chiffré dans votre navigateur, sans compte ni serveur de coffre, partagé directement de coffre à coffre.",
       lead: "Identifiants, notes, clés d’API et fichiers : chiffrés chez vous, partagés de pair à pair.",
       facts: [
@@ -170,7 +170,7 @@ export const FEATURES = [
     },
     en: {
       name: "P2P vault",
-      title: "Peer-to-peer password vault, encrypted in your browser — Filenymous",
+      title: "P2P password vault encrypted in the browser, no account",
       description: "A vault for passwords, notes, API keys and files, stored encrypted in your browser with no account and no vault server, shared directly from vault to vault.",
       lead: "Logins, notes, API keys and files: encrypted on your device, shared peer to peer.",
       facts: [
@@ -197,7 +197,7 @@ export const FEATURES = [
     cta: { fr: "#document", en: "#document" },
     fr: {
       name: "Document (éditeur et PDF)",
-      title: "Éditeur de documents et outils PDF, 100 % dans le navigateur — Filenymous",
+      title: "Éditeur de documents et PDF, 100 % dans le navigateur",
       description: "Créez et éditez un document comme dans un traitement de texte, ouvrez un PDF, un Markdown ou un texte, enregistrez en PDF ou en .md, fusionnez, découpez et signez : tout reste dans votre navigateur.",
       lead: "Créez, éditez et convertissez vos documents comme dans un traitement de texte, 100 % dans votre navigateur.",
       facts: [
@@ -217,7 +217,7 @@ export const FEATURES = [
     },
     en: {
       name: "Document (editor and PDF)",
-      title: "Document editor and PDF tools, 100% in your browser — Filenymous",
+      title: "Document editor and PDF tools, 100% in the browser",
       description: "Create and edit a document like in a word processor, open a PDF, Markdown or text file, save as PDF or .md, merge, split and sign: everything stays in your browser.",
       lead: "Create, edit and convert your documents like in a word processor, 100% in your browser.",
       facts: [
@@ -242,7 +242,7 @@ export const FEATURES = [
     cta: { fr: "#wall-new", en: "#wall-new" },
     fr: {
       name: "Sharewall (mur éphémère en direct, pour humains et agents IA)",
-      title: "Sharewall : mur éphémère en direct, chiffré de bout en bout, en pair-à-pair, pour humains et agents IA — Filenymous",
+      title: "Sharewall : mur éphémère chiffré pour un petit groupe",
       description: "Un mur éphémère où un petit groupe discute, réagit, vote et partage fichiers, notes, secrets et flux en direct, chiffrés dans le navigateur et gardés en mémoire chez l’hôte ; des agents IA peuvent participer si l’hôte l’autorise.",
       lead: "Un mur temporaire partagé par lien ou QR code, façon salon de discussion : messages, emojis, réactions, sondages, fichiers et partage d’écran visibles en direct par les participants, puis tout disparaît.",
       facts: [
@@ -284,7 +284,7 @@ export const FEATURES = [
     },
     en: {
       name: "Sharewall (ephemeral live wall for humans and AI agents)",
-      title: "Sharewall: an ephemeral, end-to-end encrypted, peer-to-peer live wall for humans and AI agents — Filenymous",
+      title: "Sharewall: encrypted ephemeral wall for a small group",
       description: "An ephemeral wall where a small group chats, reacts, votes and shares files, notes, secrets and live streams, encrypted in the browser and held in the host’s memory; AI agents can join if the host allows it.",
       lead: "A temporary, chat-style wall shared by link or QR code: messages, emoji, reactions, polls, files and screen sharing that participants see live, then everything is gone.",
       facts: [
@@ -331,7 +331,7 @@ export const FEATURES = [
     cta: { fr: "#", en: "#" },
     fr: {
       name: "Partage streamé (vidéo et audio)",
-      title: "Lire une vidéo pendant son transfert, en pair-à-pair chiffré — Filenymous",
+      title: "Lire une vidéo pendant son transfert chiffré P2P",
       description: "Partagez une vidéo ou un son volumineux : le destinataire le lit pendant le transfert, chiffré AES-GCM, avec mot de passe et expiration.",
       lead: "Le destinataire lit une vidéo ou un son volumineux pendant son transfert, sans attendre la fin.",
       facts: [
@@ -346,7 +346,7 @@ export const FEATURES = [
     },
     en: {
       name: "Streamed sharing (video and audio)",
-      title: "Play a video while it transfers, encrypted peer-to-peer — Filenymous",
+      title: "Play a video while it transfers, encrypted P2P",
       description: "Share a large video or audio file: the recipient plays it during the transfer, AES-GCM encrypted, with password and expiry.",
       lead: "The recipient plays a large video or audio file while it transfers, without waiting for the end.",
       facts: [
@@ -366,7 +366,7 @@ export const FEATURES = [
     cta: { fr: "#report-new", en: "#report-new" },
     fr: {
       name: "Canal de signalement (lanceurs d’alerte)",
-      title: "Canal de signalement chiffré pour lanceurs d’alerte, sans compte — Filenymous",
+      title: "Canal de signalement chiffré pour lanceurs d’alerte",
       description: "Boîte de dépôt chiffrée pour lanceurs d’alerte, journalistes et audits internes : chiffrée avec la clé publique de l’organisation, sans IP enregistrée.",
       lead: "Une boîte de dépôt chiffrée pour lanceurs d’alerte, journalistes et audits internes ; le signalant n’a pas besoin que vous soyez en ligne.",
       facts: [
@@ -382,7 +382,7 @@ export const FEATURES = [
     },
     en: {
       name: "Whistleblowing channel",
-      title: "Encrypted whistleblowing channel with no account — Filenymous",
+      title: "Encrypted whistleblowing channel with no account",
       description: "Encrypted drop box for whistleblowers, journalists and internal audits: sealed with the organisation’s public key, no IP address stored.",
       lead: "An encrypted drop box for whistleblowers, journalists and internal audits; the reporter does not need you to be online.",
       facts: [
@@ -403,7 +403,7 @@ export const FEATURES = [
     cta: null,
     fr: {
       name: "CLI npm « filenymous » (CI/CD)",
-      title: "CLI de partage de fichiers P2P chiffré pour terminal et CI/CD — npm filenymous",
+      title: "CLI de partage P2P chiffré pour terminal et CI/CD",
       description: "npx filenymous upload app.zip --ttl 1h : partagez builds, logs et sauvegardes depuis un terminal ou une CI, en pair-à-pair chiffré, sans bucket S3.",
       lead: "Partagez builds, logs et sauvegardes depuis un terminal ou un pipeline CI/CD, en pair-à-pair chiffré.",
       facts: [
@@ -420,7 +420,7 @@ export const FEATURES = [
     },
     en: {
       name: "npm CLI “filenymous” (CI/CD)",
-      title: "Encrypted P2P file sharing CLI for terminal and CI/CD — npm filenymous",
+      title: "Encrypted P2P file-sharing CLI for terminal and CI",
       description: "npx filenymous upload app.zip --ttl 1h: share builds, logs and backups from a terminal or CI, encrypted peer-to-peer, no S3 bucket.",
       lead: "Share builds, logs and backups from a terminal or a CI/CD pipeline, encrypted peer-to-peer.",
       facts: [
@@ -442,7 +442,7 @@ export const FEATURES = [
     cta: null,
     fr: {
       name: "Extension navigateur (Chrome, Firefox)",
-      title: "Extension Filenymous pour Chrome et Firefox — partage chiffré en un clic",
+      title: "Extension Chrome et Firefox pour un partage chiffré",
       description: "Extension Chrome (MV3) et Firefox : envoyez fichiers et textes chiffrés de bout en bout depuis la barre d’outils, même onglet fermé.",
       lead: "Envoyez fichiers et textes chiffrés depuis la barre d’outils de Chrome ou Firefox.",
       facts: [
@@ -456,7 +456,7 @@ export const FEATURES = [
     },
     en: {
       name: "Browser extension (Chrome, Firefox)",
-      title: "Filenymous extension for Chrome and Firefox — one-click encrypted sharing",
+      title: "Chrome and Firefox extension for encrypted sharing",
       description: "Chrome (MV3) and Firefox extension: send end-to-end encrypted files and text from the toolbar, even with the tab closed.",
       lead: "Send encrypted files and text from the Chrome or Firefox toolbar.",
       facts: [
@@ -520,6 +520,7 @@ export const UI = {
     other: "English",
     updated: "Mis à jour le",
     allFeatures: "Toutes les fonctionnalités",
+    about: "À propos et contact",
   },
   en: {
     htmlLang: "en",
@@ -542,6 +543,67 @@ export const UI = {
     other: "Français",
     updated: "Updated",
     allFeatures: "All features",
+    about: "About and contact",
+  },
+};
+
+/** Crawlable homepage copy (FR + EN). Figures come from the product code. */
+export const HOME = {
+  fr: {
+    answer: "Filenymous envoie des fichiers d’un navigateur à l’autre, sans compte et sans copie sur un serveur. Le transfert direct chiffre chaque bloc de 64 Kio en AES-256-GCM ; la clé reste dans le fragment du lien, après #, que le navigateur n’envoie pas au serveur. Aucun serveur n’impose de limite de taille : la limite pratique est le temps pendant lequel l’expéditeur garde son onglet ouvert. Un secret à usage unique accepte jusqu’à 64 Kio de texte, pendant 1 minute à 7 jours. Un Sharewall accepte au plus 8 participants et 256 Mio par élément.",
+    sections: [
+      {
+        h2: "Ce que fait Filenymous",
+        items: [
+          { h3: "Transfert direct", p: "Un ou plusieurs fichiers passent en WebRTC, chiffrés par blocs de 64 Kio. Le partage se fait par lien, QR code ou code court du type 123-456-ABC. Un mot de passe optionnel verrouille le partage après 5 essais erronés." },
+          { h3: "Secrets et signalement", p: "Le secret à usage unique (64 Kio au plus) et le canal de signalement sont les deux services qui conservent un contenu côté serveur, uniquement chiffré et sans la clé. Un secret expire entre 1 minute et 7 jours, 24 h par défaut." },
+          { h3: "Sharewall", p: "Un mur éphémère vit dans la mémoire du navigateur de l’hôte : 8 participants au plus, 256 Mio par élément, 200 éléments par mur. Le transport est WebRTC, de navigateur à navigateur." },
+        ],
+      },
+    ],
+    numbersTitle: "Chiffres vérifiables dans le code",
+    numbers: [
+      "Blocs du transfert direct : 64 Kio, AES-256-GCM, en plus du DTLS de WebRTC.",
+      "Mot de passe d’un transfert : PBKDF2-SHA256, 310 000 itérations ; verrouillage après 5 essais.",
+      "Secret à usage unique : 64 Kio de texte au plus ; 1 minute à 7 jours.",
+      "Sharewall : 8 participants, 256 Mio par élément, 200 éléments, 1 Gio par mur.",
+      "Réception en mémoire : au-delà de 1,5 Gio, l’interface avertit si le navigateur ne peut pas écrire directement sur le disque.",
+    ],
+    limitsTitle: "Limites à connaître",
+    limits: [
+      "L’onglet de l’expéditeur, ou le processus de la CLI, doit rester ouvert jusqu’à la fin du téléchargement.",
+      "Les pairs voient en général l’adresse IP de l’autre, sauf si la connexion passe par le relais TURN.",
+      "Aucun audit de sécurité externe n’a encore été réalisé. Le code est public, sous licence MIT.",
+    ],
+    about: "Filenymous est un logiciel libre (MIT). Le code source est sur GitHub. Les pages Sécurité et Transparence décrivent le chiffrement et ce que voient les serveurs. Le contact publié pour une vulnérabilité est le formulaire privé GitHub indiqué dans security.txt. Aucune adresse e-mail de contact n’est publiée sur le site.",
+  },
+  en: {
+    answer: "Filenymous sends files from one browser to another, with no account and no copy on a server. Direct transfer seals each 64 KiB chunk with AES-256-GCM; the key stays in the link fragment, after #, which the browser does not send to the server. No server imposes a size limit: the practical limit is how long the sender keeps the tab open. A one-time secret holds up to 64 KiB of text, for 1 minute to 7 days. A Sharewall allows at most 8 participants and 256 MiB per item.",
+    sections: [
+      {
+        h2: "What Filenymous does",
+        items: [
+          { h3: "Direct transfer", p: "One or more files travel over WebRTC, encrypted in 64 KiB chunks. The share uses a link, a QR code or a short code such as 123-456-ABC. An optional password locks the share after 5 wrong attempts." },
+          { h3: "Secrets and reporting", p: "The one-time secret (64 KiB at most) and the whistleblowing channel are the two services that keep content on a server, only encrypted and without the key. A secret expires after 1 minute to 7 days, 24 h by default." },
+          { h3: "Sharewall", p: "An ephemeral wall lives in the host browser’s memory: at most 8 participants, 256 MiB per item, 200 items per wall. Transport is WebRTC, browser to browser." },
+        ],
+      },
+    ],
+    numbersTitle: "Figures that can be checked in the code",
+    numbers: [
+      "Direct-transfer chunks: 64 KiB, AES-256-GCM, on top of WebRTC DTLS.",
+      "Transfer password: PBKDF2-SHA256, 310,000 iterations; lock after 5 attempts.",
+      "One-time secret: 64 KiB of text at most; 1 minute to 7 days.",
+      "Sharewall: 8 participants, 256 MiB per item, 200 items, 1 GiB per wall.",
+      "In-memory receive: above 1.5 GiB, the interface warns when the browser cannot write straight to disk.",
+    ],
+    limitsTitle: "Limits to know",
+    limits: [
+      "The sender’s tab, or the CLI process, must stay open until the download finishes.",
+      "Peers usually see each other’s IP address, unless the connection goes through the TURN relay.",
+      "No external security audit has been carried out yet. The code is public, under the MIT licence.",
+    ],
+    about: "Filenymous is free software (MIT). The source code is on GitHub. The Security and Transparency pages describe the encryption and what servers see. The published contact for a vulnerability is the private GitHub form named in security.txt. No contact email address is published on the site.",
   },
 };
 
@@ -549,7 +611,7 @@ export const UI = {
 export const SECURITY = {
   slug: { fr: "securite", en: "security" },
   fr: {
-    title: "Modèle de sécurité de Filenymous — chiffrement, menaces couvertes et limites",
+    title: "Modèle de sécurité Filenymous : chiffrement et limites",
     description: "Ce que Filenymous chiffre et comment (AES-256-GCM, HKDF, PBKDF2, ECDH P-256), ce que voient le relais et les pairs, et les menaces non couvertes. Pas encore d’audit externe.",
     h1: "Modèle de sécurité",
     lead: "Cette page décrit honnêtement ce que Filenymous protège, ce qu’il ne protège pas, et ce que voient les serveurs. Elle est vérifiée par rapport au code source (MIT).",
@@ -595,7 +657,7 @@ export const SECURITY = {
     ],
   },
   en: {
-    title: "Filenymous security model — encryption, covered threats and limits",
+    title: "Filenymous security model: encryption and limits",
     description: "What Filenymous encrypts and how (AES-256-GCM, HKDF, PBKDF2, ECDH P-256), what the relay and peers see, and the threats it does not cover. No external audit yet.",
     h1: "Security model",
     lead: "This page honestly describes what Filenymous protects, what it does not, and what servers see. It is checked against the source code (MIT).",
@@ -652,7 +714,7 @@ export const SECURITY = {
 export const TRANSPARENCY = {
   slug: { fr: "transparence", en: "transparency" },
   fr: {
-    title: "Transparence — ce que les serveurs de Filenymous voient, service par service",
+    title: "Transparence : ce que voient les serveurs Filenymous",
     description: "Pour chaque service Filenymous : ce que voient le relais, l’hébergeur et la mesure d’audience, ce qu’ils ne voient pas, et ce qui est conservé et combien de temps.",
     h1: "Transparence : ce que voient nos serveurs",
     lead: "Filenymous utilise trois serveurs : l’hébergement statique (OVH) qui sert l’application, un relais (wss://www.opendpe.net/filenymous-signal/, VPS OVHcloud) avec une base Redis, et un serveur TURN de secours. Voici, service par service, ce que chacun voit réellement.",
@@ -676,7 +738,7 @@ export const TRANSPARENCY = {
     ],
   },
   en: {
-    title: "Transparency — what Filenymous servers see, service by service",
+    title: "Transparency: what Filenymous servers can see",
     description: "For each Filenymous service: what the relay, the host and analytics see, what they do not see, and what is kept and for how long.",
     h1: "Transparency: what our servers see",
     lead: "Filenymous uses three servers: static hosting (OVH) that serves the app, a relay (wss://www.opendpe.net/filenymous-signal/, OVHcloud VPS) with a Redis database, and a fallback TURN server. Here is, service by service, what each one actually sees.",

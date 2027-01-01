@@ -81,6 +81,52 @@ describe("SEO / agent discoverability output", () => {
     for (const m of h.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)) expect(JSON.parse(m[1])["@context"]).toBe("https://schema.org");
     expect(seo.homeBody("fr", { isApp: true })).toContain("<h1>Partage instantané et confidentiel, sans compte ni cloud.</h1>");
     expect(seo.homeBody("en", { isApp: false })).toContain("<h1>Instant share with confidence, no account, no cloud.</h1>");
+    expect(h).toContain('"@type":"Organization"');
+    expect(h).toContain('"@type":"WebSite"');
+    expect(h).toContain("https://github.com/Geoking2104/Filenymous");
+    expect(h).toContain("article:modified_time");
+  });
+
+  it("homepage answers first with figures, H2/H3, and no Holochain claim", () => {
+    for (const l of ["fr", "en"] as const) {
+      const html: string = seo.homeBody(l, { isApp: l === "fr" });
+      expect(html).toMatch(/64 (Kio|KiB)/);
+      expect(html).toContain("AES-256-GCM");
+      expect((html.match(/<h2>/g) ?? []).length).toBeGreaterThanOrEqual(4);
+      expect((html.match(/<h3>/g) ?? []).length).toBeGreaterThanOrEqual(3);
+      expect(html).not.toMatch(/Holochain/);
+    }
+  });
+
+  it("comparison pages expose criteria, limits, FAQ schema and official sources", () => {
+    const pages = seo.staticPages() as Record<string, string>;
+    for (const name of ["comparatif/filenymous-vs-wetransfer/index.html", "en/compare/filenymous-vs-wetransfer/index.html", "comparatif/filenymous-vs-airdrop/index.html", "en/compare/filenymous-vs-airdrop/index.html"]) {
+      const html = pages[name];
+      expect(html, name).toContain("FAQPage");
+      expect(html).toContain("<h3>");
+      expect(html).toMatch(/wetransfer\.com|support\.apple\.com/);
+    }
+    expect(pages["comparatif/filenymous-vs-airdrop/index.html"]).not.toContain("AirDrop pour le web");
+    expect(pages["guides/envoyer-gros-fichier-sans-compte/index.html"]).toContain("64 Kio");
+  });
+
+  it("titles stay within 60 characters and discovery files stay factual", async () => {
+    // @ts-expect-error plain ESM module without types
+    const { FEATURES, UI, SECURITY, TRANSPARENCY } = await import("../seo/content.mjs");
+    // @ts-expect-error plain ESM module without types
+    const { GUIDES } = await import("../seo/guides.mjs");
+    const titles = [UI.fr.homeTitle, UI.en.homeTitle, UI.fr.faqTitle, UI.en.faqTitle, SECURITY.fr.title, SECURITY.en.title, TRANSPARENCY.fr.title, TRANSPARENCY.en.title, ...FEATURES.flatMap((f: { fr: { title: string }; en: { title: string } }) => [f.fr.title, f.en.title]), ...GUIDES.flatMap((g: { fr: { title: string }; en: { title: string } }) => [g.fr.title, g.en.title])];
+    for (const title of titles) expect(title.length, title).toBeLessThanOrEqual(60);
+    // @ts-expect-error plain ESM module without types
+    const { rootFiles } = await import("../seo/vite-plugin.mjs");
+    const files = rootFiles() as Record<string, string>;
+    expect(files[".well-known/ai.txt"]).toContain("Site-Name: Filenymous");
+    expect(JSON.parse(files["ai/summary.json"]).summary.length).toBeLessThanOrEqual(800);
+    expect(JSON.parse(files["ai/faq.json"]).faqs.length).toBeGreaterThan(3);
+    expect(JSON.parse(files["ai/service.json"]).service.name).toBe("Filenymous");
+    expect(seo.llmsTxt()).toContain("/app/guides/envoyer-gros-fichier-sans-compte/");
+    expect(seo.llmsTxt()).toContain("does not use Holochain");
+    expect(seo.llmsTxt()).not.toMatch(/Filenymous uses Holochain/);
   });
 });
 
