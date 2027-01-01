@@ -11,6 +11,7 @@ import ReceiveWorkspace from "./components/ReceiveWorkspace";
 import RoomEntry from "./components/RoomEntry";
 import BottomDock from "./components/BottomDock";
 import SecondaryDrawer from "./components/SecondaryDrawer";
+import EnterprisePrivacySection from "./components/EnterprisePrivacySection";
 import RoomPanel from "../components/RoomPanel";
 import ReceivePanel from "../components/ReceivePanel";
 import type { DrawerId, PrimaryMode, RoomKind } from "./types";
@@ -174,6 +175,13 @@ export default function AppUxV3() {
             )}
           </aside>
         )}
+        <a className="v3-enterprise-link" href="#confidentialite-entreprises">
+          <span>Pour les entreprises</span>
+          <strong>Confidentialité, RGPD et échange souverain</strong>
+          <small>Comprendre l’exposition au CLOUD Act et découvrir les cas d’usage →</small>
+        </a>
+
+        <EnterprisePrivacySection />
       </main>
 
       <BottomDock active={drawer} onOpen={setDrawer} />
