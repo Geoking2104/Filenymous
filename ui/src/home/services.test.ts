@@ -24,6 +24,6 @@ describe("service → icon map (single source of truth)", () => {
     expect(SERVICES.receive.glyph).not.toEqual(SERVICES.send.glyph);
   });
   it("defines a glyph and a title for every card", () => {
-    expect(Object.keys(SERVICES).sort()).toEqual(["cli", "document", "drop", "pro", "receive", "report", "safe", "secret", "send", "stream", "wall"]);
+    expect(Object.keys(SERVICES).sort()).toEqual(["cli", "document", "drop", "pro", "receive", "report", "safe", "secret", "send", "stream", "talk", "wall"]);
   });
 });
