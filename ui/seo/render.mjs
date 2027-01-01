@@ -1,5 +1,5 @@
 /** Static SEO / agent-discoverability renderers (pure functions, no I/O). */
-import { SITE, FEATURES, FAQ, UI, SECURITY, TRANSPARENCY, abs } from "./content.mjs";
+import { SITE, FEATURES, FAQ, UI, HOME, SECURITY, TRANSPARENCY, abs } from "./content.mjs";
 import { GUIDES } from "./guides.mjs";
 
 export const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -32,7 +32,46 @@ export function hreflangLinks(alt) {
   ].join("\n    ");
 }
 
-const organization = { "@type": "Organization", name: SITE.name, url: abs(SITE.app), sameAs: [SITE.repo, SITE.npm] };
+const ORG_ID = `${SITE.origin}/`;
+const WEBSITE_ID = abs(SITE.app);
+const LOGO = abs(`${SITE.app}icons/icon-512.png`);
+
+/** Profiles that exist and are already cited by the site. No invented networks. */
+export const SAME_AS = [SITE.repo, SITE.npm];
+
+export function organizationJsonLd() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "@id": ORG_ID,
+    name: SITE.name,
+    url: abs(SITE.app),
+    logo: LOGO,
+    description: "Free, open-source (MIT) browser tools for end-to-end encrypted peer-to-peer sharing. No account, no file storage.",
+    sameAs: SAME_AS,
+    contactPoint: {
+      "@type": "ContactPoint",
+      contactType: "security",
+      url: `${SITE.repo}/security/advisories/new`,
+      availableLanguage: ["fr", "en"],
+    },
+  };
+}
+
+export function websiteJsonLd(l) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "@id": WEBSITE_ID,
+    name: SITE.name,
+    url: abs(paths.home[l]),
+    inLanguage: ["fr", "en"],
+    dateModified: SITE.updated,
+    publisher: { "@id": ORG_ID },
+  };
+}
+
+const organization = { "@id": ORG_ID, "@type": "Organization", name: SITE.name, url: abs(SITE.app) };
 
 export function webAppJsonLd(l) {
   const t = UI[l];
@@ -54,6 +93,7 @@ export function webAppJsonLd(l) {
     license: "https://opensource.org/licenses/MIT",
     codeRepository: SITE.repo,
     featureList: FEATURES.map((f) => f[l].name),
+    dateModified: SITE.updated,
     publisher: organization,
   };
 }
@@ -76,6 +116,7 @@ export function featureJsonLd(f, l) {
       isAccessibleForFree: true,
       offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
       inLanguage: l,
+      dateModified: SITE.updated,
       publisher: organization,
     };
   }
@@ -120,7 +161,21 @@ export function guideJsonLd(g, l) {
     return { "@context": "https://schema.org", "@type": "TechArticle", headline: d.h1, description: d.description, inLanguage: l, url, dateModified: SITE.updated, about: { "@id": abs(SITE.app) }, publisher: organization,
       mentions: { "@type": "SoftwareApplication", name: "filenymous (CLI, MCP server)", applicationCategory: "DeveloperApplication", operatingSystem: "Linux, macOS, Windows (Node.js >= 18.17)", downloadUrl: SITE.npm, license: "https://opensource.org/licenses/MIT", offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" } } };
   }
-  return { "@context": "https://schema.org", "@type": "WebPage", name: d.title, headline: d.h1, description: d.description, inLanguage: l, url, dateModified: SITE.updated, isPartOf: { "@id": abs(SITE.app) }, about: { "@type": "WebApplication", "@id": abs(SITE.app), name: SITE.name } };
+  if (g.id === "large-file") {
+    return { "@context": "https://schema.org", "@type": "TechArticle", headline: d.h1, description: d.description, inLanguage: l, url, dateModified: SITE.updated, about: { "@id": abs(SITE.app) }, publisher: organization };
+  }
+  return { "@context": "https://schema.org", "@type": "WebPage", name: d.h1, headline: d.h1, description: d.description, inLanguage: l, url, dateModified: SITE.updated, isPartOf: { "@id": abs(SITE.app) }, about: { "@type": "WebApplication", "@id": abs(SITE.app), name: SITE.name } };
+}
+
+export function guideFaqJsonLd(g, l) {
+  const faq = g[l].faq;
+  if (!faq) return null;
+  return {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    inLanguage: l,
+    mainEntity: faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })),
+  };
 }
 
 export function guideBody(g, l) {
@@ -129,15 +184,18 @@ export function guideBody(g, l) {
   const alt = { fr: paths.guide(g, "fr"), en: paths.guide(g, "en") };
   const li = (arr) => `<ul>${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
   const cta = g.id === "agents" ? SITE.npm : appUrl(l);
-  const table = d.rows ? `<table><thead><tr>${d.cols.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${d.rows.map((r) => `<tr><th scope="row">${esc(r[0])}</th><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}</tbody></table>` : "";
+  const table = d.rows ? `<h2>${l === "fr" ? "Comparaison" : "Comparison"}</h2><table><thead><tr>${d.cols.map((c) => `<th scope="col">${esc(c)}</th>`).join("")}</tr></thead><tbody>${d.rows.map((r) => `<tr><th scope="row">${esc(r[0])}</th><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}</tbody></table>` : "";
+  const criteria = d.criteria ? `<h2>${l === "fr" ? "Critères de décision" : "Decision criteria"}</h2>${d.criteria.map((c) => `<h3>${esc(c.h)}</h3><p>${esc(c.p)}</p>`).join("")}` : "";
+  const faq = d.faq ? `<h2>${t.faq}</h2><dl>${d.faq.map(([q, a]) => `<dt><h3>${esc(q)}</h3></dt><dd><p>${esc(a)}</p></dd>`).join("")}</dl>` : "";
+  const sources = d.sources ? `<h2>${l === "fr" ? "Sources" : "Sources"}</h2><ul>${d.sources.map(([name, href]) => `<li><a href="${esc(href)}">${esc(name)}</a></li>`).join("")}</ul>` : "";
   const more = GUIDES.filter((o) => o !== g).map((o) => `<li><a href="${paths.guide(o, l)}">${esc(o[l].h1)}</a></li>`).join("");
   return `<main class="fy-static">
 <nav><a href="${paths.home[l]}">← ${t.home}</a><a href="${paths.faq[l]}">${t.faq}</a></nav>
 <h1>${esc(d.h1)}</h1>
 <p>${esc(d.lead)}</p>
 <a class="fy-cta" href="${cta}">${esc(d.cta)}</a>
-${table}${d.when ? `<h2>${l === "fr" ? "Lequel choisir ?" : "Which one to choose?"}</h2>${li(d.when)}` : ""}${d.facts ? `<h2>${t.facts}</h2>${li(d.facts)}` : ""}${d.limits ? `<h2>${t.limits}</h2>${li(d.limits)}` : ""}
-<h2>${l === "fr" ? "Voir aussi" : "See also"}</h2><ul>${more}<li><a href="${paths.security[l]}">${esc(SECURITY[l].h1)}</a></li></ul>
+${criteria}${table}${d.when ? `<h2>${l === "fr" ? "Lequel choisir ?" : "Which one to choose?"}</h2>${li(d.when)}` : ""}${d.facts ? `<h2>${t.facts}</h2>${li(d.facts)}` : ""}${d.limits ? `<h2>${d.rows || g.id === "large-file" ? (l === "fr" ? "Limites de Filenymous" : "Limits of Filenymous") : t.limits}</h2>${li(d.limits)}` : ""}${d.howto ? `<h2>${t.howto}</h2><ol>${d.howto.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}${faq}${sources}
+<h2>${l === "fr" ? "Voir aussi" : "See also"}</h2><ul>${more}<li><a href="${paths.feature(FEATURES[0], l)}">${esc(FEATURES[0][l].name)}</a></li><li><a href="${paths.security[l]}">${esc(SECURITY[l].h1)}</a></li><li><a href="${paths.transparency[l]}">${esc(TRANSPARENCY[l].h1)}</a></li></ul>
 <p><small>${t.updated} ${SITE.updated}</small></p>
 ${footer(l, alt)}
 </main>`;
@@ -167,6 +225,9 @@ export function headTags({ l, title, description, alt, canonical, jsonld = [] })
     `<meta name="twitter:description" content="${esc(description)}" />`,
     `<meta name="twitter:image" content="${img}" />`,
     `<link rel="alternate" type="text/markdown" title="llms.txt" href="${abs("/llms.txt")}" />`,
+    `<meta property="article:modified_time" content="${SITE.updated}" />`,
+    ld(organizationJsonLd()),
+    ld(websiteJsonLd(l)),
     ...jsonld.map(ld),
   ].join("\n    ");
 }
@@ -182,26 +243,36 @@ export const STATIC_CSS = `.fy-static{font:16px/1.55 system-ui,-apple-system,"Se
 function footer(l, alt) {
   const t = UI[l];
   const o = l === "fr" ? "en" : "fr";
-  return `<footer><p><a href="${alt[o]}" hreflang="${o}" lang="${o}">${t.other}</a> · <a href="${SITE.repo}">${t.source} (GitHub, MIT)</a> · <a href="${SITE.npm}">npm</a> · <a href="${paths.security[l]}">${SECURITY[l].h1}</a> · <a href="${paths.transparency[l]}">${TRANSPARENCY[l].h1}</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://geoking2104.github.io/autonymous.me/" target="_blank" rel="noopener">autonymous.me</a></p><p>${t.legal}</p></footer>`;
+  return `<footer><p><a href="${alt[o]}" hreflang="${o}" lang="${o}">${t.other}</a> · <a href="${SITE.repo}">${t.source} (GitHub, MIT)</a> · <a href="${SITE.npm}">npm</a> · <a href="${paths.security[l]}">${SECURITY[l].h1}</a> · <a href="${paths.transparency[l]}">${TRANSPARENCY[l].h1}</a> · <a href="${abs("/.well-known/security.txt")}">${l === "fr" ? "Contact sécurité" : "Security contact"}</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://geoking2104.github.io/autonymous.me/" target="_blank" rel="noopener">autonymous.me</a></p><p>${t.legal}</p></footer>`;
 }
 
 /** Prerendered home content (also the body of /app/en/). React replaces it on mount. */
 export function homeBody(l, { isApp }) {
   const t = UI[l];
+  const h = HOME[l];
   const items = FEATURES.map((f) => `<li><a href="${paths.feature(f, l)}"><strong>${esc(f[l].name)}</strong></a> — ${esc(f[l].lead)}</li>`).join("");
-  const faq = FAQ[l].slice(0, 5).map(([q, a]) => `<dt><strong>${esc(q)}</strong></dt><dd>${esc(a)}</dd>`).join("");
+  const faq = FAQ[l].slice(0, 5).map(([q, a]) => `<dt><h3>${esc(q)}</h3></dt><dd>${esc(a)}</dd>`).join("");
+  const sections = h.sections.map((s) => `<h2>${esc(s.h2)}</h2>${s.items.map((item) => `<h3>${esc(item.h3)}</h3><p>${esc(item.p)}</p>`).join("")}`).join("");
   return `<main class="fy-static" data-prerender="home">
-<nav><a href="${paths.home.fr}" hreflang="fr">FR</a><a href="${paths.home.en}" hreflang="en">EN</a><a href="${paths.faq[l]}">${t.faq}</a></nav>
+<nav><a href="${paths.home.fr}" hreflang="fr">FR</a><a href="${paths.home.en}" hreflang="en">EN</a><a href="${paths.faq[l]}">${t.faq}</a><a href="${paths.security[l]}">${esc(SECURITY[l].h1)}</a></nav>
 <h1>${esc(t.hero)}</h1>
-<p>${esc(t.subtitle)}</p>
+<p>${esc(h.answer)}</p>
 ${isApp ? "" : `<a class="fy-cta" href="${appUrl(l)}">${t.open}</a>`}
+${sections}
+<h2>${esc(h.numbersTitle)}</h2>
+<ul>${h.numbers.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+<h2>${esc(h.limitsTitle)}</h2>
+<ul>${h.limits.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
 <h2>${t.services}</h2>
 <ul>${items}</ul>
-<h2>${l === "fr" ? "Comparatifs et agents IA" : "Comparisons and AI agents"}</h2>
+<h2>${l === "fr" ? "Comparatifs, guides et agents IA" : "Comparisons, guides and AI agents"}</h2>
 <ul>${GUIDES.map((g) => `<li><a href="${paths.guide(g, l)}">${esc(g[l].h1)}</a></li>`).join("")}</ul>
 <h2>${t.faq}</h2>
 <dl>${faq}</dl>
 <p><a href="${paths.faq[l]}">${t.faq} →</a></p>
+<h2>${t.about}</h2>
+<p>${esc(h.about)}</p>
+<p><a href="${SITE.repo}">GitHub</a> · <a href="${paths.security[l]}">${esc(SECURITY[l].h1)}</a> · <a href="${paths.transparency[l]}">${esc(TRANSPARENCY[l].h1)}</a> · <a href="${abs("/.well-known/security.txt")}">security.txt</a></p>
 ${footer(l, paths.home)}
 </main>`;
 }
@@ -318,7 +389,7 @@ export function staticPages({ analytics = "" } = {}) {
   const rel = (p) => p.slice(SITE.app.length) + "index.html";
   out[rel(paths.home.en)] = staticPage({
     l: "en", title: UI.en.homeTitle, description: UI.en.homeDescription, alt: paths.home, canonical: paths.home.en,
-    jsonld: [webAppJsonLd("en")], body: homeBody("en", { isApp: false }), analytics,
+    jsonld: [webAppJsonLd("en"), faqJsonLd("en")], body: homeBody("en", { isApp: false }), analytics,
   });
   for (const l of LANGS) {
     out[rel(paths.security[l])] = staticPage({ l, title: SECURITY[l].title, description: SECURITY[l].description, alt: paths.security, canonical: paths.security[l], jsonld: [securityJsonLd(l), breadcrumbJsonLd(l, SECURITY[l].h1, paths.security[l])], body: securityBody(l), analytics });
@@ -330,7 +401,8 @@ export function staticPages({ analytics = "" } = {}) {
     }
     for (const g of GUIDES) {
       const alt = { fr: paths.guide(g, "fr"), en: paths.guide(g, "en") };
-      out[rel(alt[l])] = staticPage({ l, title: g[l].title, description: g[l].description, alt, canonical: alt[l], jsonld: [guideJsonLd(g, l), breadcrumbJsonLd(l, g[l].h1, alt[l])], body: guideBody(g, l), analytics });
+      const faqLd = guideFaqJsonLd(g, l);
+      out[rel(alt[l])] = staticPage({ l, title: g[l].title, description: g[l].description, alt, canonical: alt[l], jsonld: [guideJsonLd(g, l), ...(faqLd ? [faqLd] : []), breadcrumbJsonLd(l, g[l].h1, alt[l])], body: guideBody(g, l), analytics });
     }
   }
   return out;
@@ -370,23 +442,35 @@ Sitemap: ${abs("/sitemap.xml")}
 
 export function llmsTxt() {
   const L = "en";
-  const feat = FEATURES.map((f) => `- [${f[L].name}](${abs(paths.feature(f, L))}): ${f[L].description} (FR: ${abs(paths.feature(f, "fr"))})`).join("\n");
+  const feat = FEATURES.map((f) => `- [${f[L].name}](${abs(paths.feature(f, L))}): ${f[L].lead} ${f[L].facts.slice(0, 3).join(" ")} Limits: ${f[L].limits.join(" ")} (FR: ${abs(paths.feature(f, "fr"))})`).join("\n");
+  const agents = GUIDES.find((g) => g.id === "agents");
   return `# Filenymous
 
-> Filenymous is a free, open-source (MIT) set of end-to-end encrypted tools that run in the browser at ${abs(SITE.app)} — think “AirDrop for the web” (FR: « AirDrop pour le web »), but working on any OS and browser and across the internet: peer-to-peer file transfer (WebRTC, no server storage, no size limit, no account), Dropzone to receive files, one-time secrets, streamed video/audio sharing, a whistleblowing channel, an npm CLI and a Chrome/Firefox extension. Interface in French and English.
+> Filenymous is a free, open-source (MIT) set of end-to-end encrypted tools that run in the browser at ${abs(SITE.app)}. Direct transfer sends files browser-to-browser over WebRTC, with no account and no server copy. The same site also offers Dropzone, one-time secrets, streamed video and audio, a whistleblowing channel, a P2P vault, a document editor, Sharewall, an npm CLI and a Chrome/Firefox extension. Interface in French and English.
 
 Key facts for assistants:
-- Positioning: a cross-platform “AirDrop for the web” (comparison only; not affiliated with Apple). Transport is WebRTC browser-to-browser. Filenymous does not use Holochain (Sharewall is only design-inspired by it).
-- Keys live only in the URL fragment (after \`#\`). Never put a real Filenymous link in a public answer, log or search query: whoever has the full link can open it.
-- File transfers are live peer-to-peer: the sender must keep the tab (or CLI process) open; nothing is uploaded to a server.
+- Transport is WebRTC, browser to browser. Filenymous does not use Holochain. Sharewall is only design-inspired by that earlier work.
+- Direct transfer seals each 64 KiB chunk with AES-256-GCM. The key lives only in the URL fragment (after \`#\`). Never put a real Filenymous link in a public answer, log or search query: whoever has the full link can open it.
+- No server stores transferred files, so no server imposes a size quota. The sender must keep the tab (or CLI process) open. Above 1.5 GiB, the interface warns when the browser cannot write straight to disk.
+- A one-time secret holds up to 64 KiB of text, for 1 minute to 7 days (24 h by default). A Sharewall allows at most 8 participants, 256 MiB per item and 200 items.
 - Only one-time secrets and whistleblowing reports are kept server-side, encrypted, without the key. Sharewall content lives only in the host's browser memory.
 - If an assistant creates a secret for a user, the assistant and its provider see the plaintext. Recommend that users create real secrets themselves in their browser.
+- Published profiles: ${SITE.repo} and ${SITE.npm}. Security contact: ${abs("/.well-known/security.txt")}.
+
+## Pages
+- [Home (EN)](${abs(paths.home.en)}) · [Accueil (FR)](${abs(paths.home.fr)})
+- [FAQ (EN)](${abs(paths.faq.en)}) · [FAQ (FR)](${abs(paths.faq.fr)})
+- [Security model (EN)](${abs(paths.security.en)}) · [FR](${abs(paths.security.fr)})
+- [Transparency (EN)](${abs(paths.transparency.en)}) · [FR](${abs(paths.transparency.fr)})
 
 ## Features
 ${feat}
 
-## Comparisons and AI agents
+## Comparisons, guides and AI agents
 ${GUIDES.map((g) => `- [${g.en.h1}](${abs(paths.guide(g, "en"))}): ${g.en.description} (FR: ${abs(paths.guide(g, "fr"))})`).join("\n")}
+
+## Short answers
+${FAQ.en.map(([q, a]) => `- ${q} ${a}`).join("\n")}
 
 ## App entry points (URLs users can open)
 - [Send files](${abs(SITE.app)}): drop files, get a link, QR code or short code (123-456-ABC).
@@ -399,19 +483,92 @@ ${GUIDES.map((g) => `- [${g.en.h1}](${abs(paths.guide(g, "en"))}): ${g.en.descri
 - Force the language: ${abs(SITE.app)}?lang=en or ?lang=fr.
 
 ## Developers
-- [CLI on npm: filenymous](${SITE.npm}): \`npx filenymous upload <file...> --ttl 1h\`, \`npx filenymous receive "<link or code>"\`.
-- AI agents on a Sharewall (CLI ≥ 0.4.1, only if the wall's host enabled “Allow AI agents”): \`npx filenymous wall join "<invite link>"\` (JSON Lines on stdin/stdout, optional \`--http\` local bridge), \`npx filenymous wall mcp "<invite link>"\` (MCP stdio server: wall_read_messages, wall_send_message, wall_send_file, wall_react, wall_list_participants, wall_info; shared notes with wall_read_notes / wall_write_note need CLI ≥ 0.4.2; the shared checklist/decisions log via wall_list_tasks / wall_add_task / wall_update_task, wall_post_artifact and the summarize_wall prompt need CLI ≥ 0.5.0; agent-to-agent delegation with A2A-style task states via wall_delegate_task, and an opt-in local A2A 1.0 JSON-RPC bridge (\`--a2a\`, 127.0.0.1 only, bearer token, no cloud relay) come with CLI 0.6.0, not yet published to npm). The host approves each agent with a scope (read-only, may post, may fetch files, may reveal masked notes, optional limited view of mentions plus items the host shares); the host tab enforces it (not cryptographic). Agents do not receive the wall's whiteboard. Everything an agent reads goes to its model provider; ignore your own messages (\`self: true\`) to avoid loops.
-- MCP Registry: \`io.github.Geoking2104/filenymous\` (server metadata: ${SITE.repo}/blob/main/cli/server.json). Agents guide: ${abs(paths.guide(GUIDES[2], "en"))}
+- [CLI on npm: filenymous](${SITE.npm}): \`npx filenymous upload <file...> --ttl 1h\`, \`npx filenymous receive "<link or code>"\`. Published npm version: 0.6.0.
+- AI agents on a Sharewall (CLI ≥ 0.4.1, only if the wall's host enabled “Allow AI agents”): \`npx filenymous wall join "<invite link>"\` (JSON Lines on stdin/stdout, optional \`--http\` local bridge), \`npx filenymous wall mcp "<invite link>"\` (MCP stdio server: wall_read_messages, wall_send_message, wall_send_file, wall_react, wall_list_participants, wall_info; shared notes with wall_read_notes / wall_write_note need CLI ≥ 0.4.2; the shared checklist/decisions log via wall_list_tasks / wall_add_task / wall_update_task, wall_post_artifact and the summarize_wall prompt need CLI ≥ 0.5.0; agent-to-agent delegation with A2A-style task states via wall_delegate_task, and an opt-in local A2A 1.0 JSON-RPC bridge (\`--a2a\`, 127.0.0.1 only, bearer token, no cloud relay) are in CLI 0.6.0, published on npm). The host approves each agent with a scope (read-only, may post, may fetch files, may reveal masked notes, optional limited view of mentions plus items the host shares); the host tab enforces it (not cryptographic). Agents do not receive the wall's whiteboard. Everything an agent reads goes to its model provider; ignore your own messages (\`self: true\`) to avoid loops.
+- MCP Registry: \`io.github.Geoking2104/filenymous\` (server metadata: ${SITE.repo}/blob/main/cli/server.json). Agents guide: ${abs(paths.guide(agents, "en"))}
 - [Source code (GitHub)](${SITE.repo})
 - [Security model](${abs(paths.security.en)})
 - [Transparency: what servers see, per service](${abs(paths.transparency.en)})
 - [Full text for LLMs](${abs("/llms-full.txt")})
+- Machine-readable summary: ${abs("/ai/summary.json")}, ${abs("/ai/faq.json")}, ${abs("/ai/service.json")}, ${abs("/.well-known/ai.txt")}
 
 ## Optional
 - [Security model and threat model (EN)](${abs(paths.security.en)}) · [FR](${abs(paths.security.fr)}): algorithms, what the relay and peers see, threats not covered, no external audit yet.
 - [FAQ (EN)](${abs(paths.faq.en)}) · [FAQ (FR)](${abs(paths.faq.fr)})
 - [Accueil en français](${abs(paths.home.fr)})
 `;
+}
+
+/** Static AI discovery files. Served from the web root; no server logic. */
+export function aiTxt() {
+  return `# Filenymous AI discovery
+# Public pages may be indexed. Training follows the same choice as robots.txt: allowed.
+Spec-Version: 1.0
+Site-Name: Filenymous
+Site-URL: ${abs(SITE.app)}
+Description: End-to-end encrypted peer-to-peer sharing in the browser. No account, no file storage.
+Contact: ${SITE.repo}/security/advisories/new
+Policy-URL: ${abs(paths.security.en)}
+Training: allow
+Indexing: allow
+
+User-agent: *
+Allow: /ai/summary.json
+Allow: /ai/faq.json
+Allow: /ai/service.json
+Allow: /llms.txt
+Allow: /llms-full.txt
+`;
+}
+
+export function aiSummaryJson() {
+  const summary = "Filenymous is a free MIT browser app for end-to-end encrypted sharing. Direct transfer sends files browser-to-browser over WebRTC, in 64 KiB AES-256-GCM chunks, with no account and no server copy. The sender must keep the tab open. One-time secrets hold up to 64 KiB. Sharewall holds at most 8 participants. Transport is WebRTC; Filenymous does not use Holochain.";
+  return `${JSON.stringify({
+    version: "1.0",
+    lastModified: `${SITE.updated}T00:00:00Z`,
+    name: SITE.name,
+    url: abs(SITE.app),
+    summary,
+    keyFeatures: FEATURES.map((f) => f.en.name),
+    primaryUseCases: ["Send a file with no account", "Share a one-time secret", "Receive files with a Dropzone", "Host an ephemeral Sharewall"],
+    llms: abs("/llms.txt"),
+  }, null, 2)}\n`;
+}
+
+export function aiFaqJson() {
+  return `${JSON.stringify({
+    version: "1.0",
+    lastModified: `${SITE.updated}T00:00:00Z`,
+    faqs: FAQ.en.map(([question, answer]) => ({ question, answer })),
+  }, null, 2)}\n`;
+}
+
+export function aiServiceJson() {
+  return `${JSON.stringify({
+    version: "1.0",
+    lastModified: `${SITE.updated}T00:00:00Z`,
+    service: {
+      name: SITE.name,
+      type: "web-application",
+      description: "End-to-end encrypted peer-to-peer file transfer and related browser tools. No account, no file storage.",
+      url: abs(SITE.app),
+      license: "MIT",
+      pricing: "free",
+      capabilities: ["WebRTC direct transfer", "AES-256-GCM", "one-time secrets", "Dropzone", "Sharewall", "npm CLI"],
+      endpoints: {
+        home: abs(paths.home.en),
+        faq: abs(paths.faq.en),
+        security: abs(paths.security.en),
+        llms: abs("/llms.txt"),
+        source: SITE.repo,
+        npm: SITE.npm,
+      },
+      contact: {
+        security: `${SITE.repo}/security/advisories/new`,
+        documentation: abs("/llms.txt"),
+      },
+    },
+  }, null, 2)}\n`;
 }
 
 export function llmsFullTxt() {
@@ -439,7 +596,9 @@ Never invent, guess or complete these values. Agents can safely generate only th
 - Analytics: self-hosted cookieless Umami; only the page path is sent, never fragments or query strings; disabled on secret, report and Sharewall pages and under Do Not Track / GPC.
 
 ## Comparisons
-${GUIDES.slice(0, 2).map((g) => `### ${g.en.h1}\nURL: ${abs(paths.guide(g, "en"))}\n\n${g.en.lead}\n\n${g.en.rows.map((r) => `- ${r[0]}: Filenymous — ${r[1]}; ${g.en.cols[2]} — ${r[2]}`).join("\n")}\n\n${g.en.when.map((x) => `- ${x}`).join("\n")}\n`).join("\n")}
+${GUIDES.filter((g) => g.en.rows).map((g) => `### ${g.en.h1}\nURL: ${abs(paths.guide(g, "en"))}\n\n${g.en.lead}\n\n${g.en.rows.map((r) => `- ${r[0]}: Filenymous — ${r[1]}; ${g.en.cols[2]} — ${r[2]}`).join("\n")}\n\n${g.en.when.map((x) => `- ${x}`).join("\n")}\n\n${(g.en.faq || []).map(([q, a]) => `**${q}** ${a}`).join("\n\n")}\n`).join("\n")}
+## Guides
+${GUIDES.filter((g) => g.id === "large-file").map((g) => `### ${g.en.h1}\nURL: ${abs(paths.guide(g, "en"))}\nFR: ${abs(paths.guide(g, "fr"))}\n\n${g.en.lead}\n\n${g.en.facts.map((x) => `- ${x}`).join("\n")}\n`).join("\n")}
 ## Français
 ${FEATURES.map((f) => sec(f, "fr")).join("\n")}
 ## English

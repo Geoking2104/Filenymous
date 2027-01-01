@@ -10,13 +10,23 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { appHead, homeBody, STATIC_CSS, staticPages, sitemapXml, robotsTxt, llmsTxt, llmsFullTxt } from "./render.mjs";
+import { appHead, homeBody, STATIC_CSS, staticPages, sitemapXml, robotsTxt, llmsTxt, llmsFullTxt, aiTxt, aiSummaryJson, aiFaqJson, aiServiceJson } from "./render.mjs";
 import { UI, securityTxt } from "./content.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 export function rootFiles() {
-  return { "robots.txt": robotsTxt(), "sitemap.xml": sitemapXml(), "llms.txt": llmsTxt(), "llms-full.txt": llmsFullTxt(), ".well-known/security.txt": securityTxt() };
+  return {
+    "robots.txt": robotsTxt(),
+    "sitemap.xml": sitemapXml(),
+    "llms.txt": llmsTxt(),
+    "llms-full.txt": llmsFullTxt(),
+    ".well-known/security.txt": securityTxt(),
+    ".well-known/ai.txt": aiTxt(),
+    "ai/summary.json": aiSummaryJson(),
+    "ai/faq.json": aiFaqJson(),
+    "ai/service.json": aiServiceJson(),
+  };
 }
 
 /** The privacy-guarded Umami block of index.html (guard + tracker), or "". */
