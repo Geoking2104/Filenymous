@@ -31,7 +31,7 @@ export function rootFiles() {
 
 /** The privacy-guarded Umami block of index.html (guard + tracker), or "". */
 export function umamiSnippet(html) {
-  const m = html.match(/<script>\s*window\.__fnUmamiBeforeSend[\s\S]*?<\/script>\s*<script[^>]*umami\/script\.js[\s\S]*?<\/script>/);
+  const m = html.match(/<script>\s*window\.__fnUmamiBeforeSend[\s\S]*?<\/script>/);
   return m ? m[0] : "";
 }
 

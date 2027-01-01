@@ -136,10 +136,13 @@ describe("static pages analytics", () => {
     const { umamiSnippet } = await import("../seo/vite-plugin.mjs");
     const { readFileSync } = await import("node:fs");
     const snip: string = umamiSnippet(readFileSync(`${process.cwd()}/index.html`, "utf8"));
-    expect(snip).toContain('data-exclude-hash="true"');
-    expect(snip).toContain('data-exclude-search="true"');
-    expect(snip).toContain('data-do-not-track="true"');
+    expect(snip).toContain('data-exclude-hash", "true"');
+    expect(snip).toContain('data-exclude-search", "true"');
+    expect(snip).toContain('data-do-not-track", "true"');
     expect(snip).toContain("/^#(s:|report|wall)/");
+    expect(snip).toContain("umami/script.js");
+    expect(snip).toContain('addEventListener("load"');
+    expect(snip).not.toMatch(/<script[^>]*\sdefer[^>]*umami\/script\.js/);
     const pages = seo.staticPages({ analytics: snip }) as Record<string, string>;
     for (const html of Object.values(pages)) expect(html).toContain(snip);
   });

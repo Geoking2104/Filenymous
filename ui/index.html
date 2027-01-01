@@ -37,6 +37,9 @@
       n'envoie JAMAIS le fragment ni la query string (data-exclude-hash/-search),
       et le garde ci-dessous réécrit chaque envoi en « chemin seul » et coupe
       tout envoi sur les pages secret (#s:), lanceur d'alerte (#report…) et Sharewall (#wall…).
+      Le script Umami est injecté après window load : un <script defer src>
+      vers www.opendpe.net bloquerait l'exécution du module React et l'événement
+      load si la requête analytics pend.
     -->
     <script>
       window.__fnUmamiBeforeSend = function (type, payload) {
@@ -57,19 +60,27 @@
           return false;
         }
       };
+      (function () {
+        var inject = function () {
+          if (window.__fnUmamiInjected) return;
+          window.__fnUmamiInjected = true;
+          var s = document.createElement("script");
+          s.src = "https://www.opendpe.net/umami/script.js";
+          s.async = true;
+          s.setAttribute("data-website-id", "676ef6d9-47f7-4210-bf64-127d9265acdc");
+          s.setAttribute("data-host-url", "https://www.opendpe.net/umami");
+          s.setAttribute("data-domains", "filenymous.eu,www.filenymous.eu");
+          s.setAttribute("data-exclude-search", "true");
+          s.setAttribute("data-exclude-hash", "true");
+          s.setAttribute("data-do-not-track", "true");
+          s.setAttribute("data-auto-track", "true");
+          s.setAttribute("data-before-send", "__fnUmamiBeforeSend");
+          document.head.appendChild(s);
+        };
+        if (document.readyState === "complete") inject();
+        else window.addEventListener("load", inject);
+      })();
     </script>
-    <script
-      defer
-      src="https://www.opendpe.net/umami/script.js"
-      data-website-id="676ef6d9-47f7-4210-bf64-127d9265acdc"
-      data-host-url="https://www.opendpe.net/umami"
-      data-domains="filenymous.eu,www.filenymous.eu"
-      data-exclude-search="true"
-      data-exclude-hash="true"
-      data-do-not-track="true"
-      data-auto-track="true"
-      data-before-send="__fnUmamiBeforeSend"
-    ></script>
   </head>
   <body>
     <div id="root"></div>

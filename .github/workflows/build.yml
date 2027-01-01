@@ -211,7 +211,7 @@ jobs:
         run: npx playwright install --with-deps chromium
         working-directory: ui
       - name: Document editor, PDF tools, Pages panel and messenger drawer (browser)
-        run: npx playwright test e2e/document.spec.ts e2e/document-editor.spec.ts e2e/document-persistence.spec.ts e2e/messenger.spec.ts --reporter=line
+        run: npx playwright test e2e/document.spec.ts e2e/document-editor.spec.ts e2e/document-persistence.spec.ts e2e/messenger.spec.ts e2e/app-boot-analytics.spec.ts --reporter=line
         working-directory: ui
       - name: Install relay dependencies (local p2p-signal for safety / transfer specs)
         run: npm ci --no-audit --no-fund
