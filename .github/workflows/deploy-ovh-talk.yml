@@ -61,7 +61,10 @@ jobs:
           OVH_SFTP_PASS: ${{ secrets.OVH_SFTP_PASS }}
         run: |
           set -o pipefail
-          DIST=$(ls -d talk/dist talk/.output/public 2>/dev/null | head -1)
+          DIST=""
+          for d in talk/dist talk/.output/public; do
+            if [ -d "$d" ]; then DIST="$d"; break; fi
+          done
           if [ -z "$DIST" ]; then echo "No dist found"; exit 1; fi
           cp deploy/ovh-talk/.htaccess "$DIST/.htaccess"
           node scripts/deploy-ovh-sftp.mjs --dist "$DIST" --remote /home/filenyb/www/talk --merge ${{ inputs.backup == false && '--no-backup' || '' }} 2>&1 | tee /tmp/talk-deploy-sftp.log
