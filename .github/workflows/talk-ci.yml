@@ -1,0 +1,66 @@
+name: Talk CI
+
+on:
+  push:
+    branches: [main]
+    paths: ["talk/**", ".github/workflows/talk-ci.yml"]
+  pull_request:
+    paths: ["talk/**", ".github/workflows/talk-ci.yml"]
+
+jobs:
+  talk:
+    name: Talk (guards tests + standalone build)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        working-directory: talk
+        run: |
+          set +e
+          npm install --no-audit --no-fund 2>&1 | tee /tmp/talk-install.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" != "0" ]; then
+            echo "npm install failed (exit $code), retrying with --legacy-peer-deps..."
+            npm install --no-audit --no-fund --legacy-peer-deps 2>&1 | tee /tmp/talk-install.log
+            code=${PIPESTATUS[0]}
+          fi
+          if [ "$code" != "0" ]; then
+            {
+              echo "npm install failed in talk/ with exit code $code (after --legacy-peer-deps retry)."
+              echo ""
+              echo "Last 100 lines of output:"
+              echo ""
+              tail -100 /tmp/talk-install.log
+            } > /tmp/talk-install-failure.md
+          fi
+          exit "$code"
+      - name: Guards and model tests
+        working-directory: talk
+        run: npm test
+      - name: Standalone static build (base /talk/)
+        working-directory: talk
+        run: npm run build -- --base=/talk/
+      - name: Report install failure on the PR
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            if (!fs.existsSync('/tmp/talk-install-failure.md')) {
+              core.info('No install failure log; failure came from a later step.');
+              return;
+            }
+            const body = fs.readFileSync('/tmp/talk-install-failure.md', 'utf8');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: '**Talk CI diagnostic**' + String.fromCharCode(10) + String.fromCharCode(10) + '~~~' + String.fromCharCode(10) + body.slice(0, 6000) + String.fromCharCode(10) + '~~~'
+            });
