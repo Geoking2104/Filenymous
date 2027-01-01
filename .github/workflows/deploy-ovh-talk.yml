@@ -1,12 +1,10 @@
 name: Deploy Talk → OVH (filenymous.eu/talk)
 
-# Manual only. Builds the Talk app with base /talk/ and uploads it over SFTP
-# to /home/filenyb/www/talk. Requires the Talk source at talk/ in this repo.
+# Builds the Talk app with base /talk/ and uploads it over SFTP
+# to /home/filenyb/www/talk. Runs manually (workflow_dispatch), or
+# automatically on every push to main that touches talk/, the OVH deploy
+# assets or this workflow. On failure, opens an issue with the log tails.
 on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["talk/**", "deploy/ovh-talk/**", ".github/workflows/deploy-ovh-talk.yml"]
   workflow_dispatch:
     inputs:
       ref:
@@ -17,6 +15,9 @@ on:
         description: "per-file backups of overwritten talk files"
         type: boolean
         default: true
+  push:
+    branches: [main]
+    paths: ["talk/**", "deploy/ovh-talk/**", ".github/workflows/deploy-ovh-talk.yml"]
 
 env:
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
@@ -28,10 +29,12 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -42,9 +45,10 @@ jobs:
             echo "No talk/package.json found. Place the Talk app at talk/ or adjust the working-directory."
             exit 1
           fi
-          # talk/ has no committed lockfile yet: fall back to npm install
-          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
-          npm run build -- --base=/talk/
+          set -o pipefail
+          npm ci --no-audit --no-fund 2>&1 | tee /tmp/talk-deploy-build.log \
+            || npm install --no-audit --no-fund 2>&1 | tee -a /tmp/talk-deploy-build.log
+          npm run build -- --base=/talk/ 2>&1 | tee -a /tmp/talk-deploy-build.log
           ls -la dist dist/assets 2>/dev/null | head -20 || ls -la .output 2>/dev/null | head -20
       - name: Install deploy dependencies
         working-directory: scripts
@@ -53,7 +57,30 @@ jobs:
         env:
           OVH_SFTP_PASS: ${{ secrets.OVH_SFTP_PASS }}
         run: |
+          set -o pipefail
           DIST=$(ls -d talk/dist talk/.output/public 2>/dev/null | head -1)
           if [ -z "$DIST" ]; then echo "No dist found"; exit 1; fi
           cp deploy/ovh-talk/.htaccess "$DIST/.htaccess"
-          node scripts/deploy-ovh-sftp.mjs --dist "$DIST" --remote /home/filenyb/www/talk --merge ${{ inputs.backup == false && '--no-backup' || '' }}
+          node scripts/deploy-ovh-sftp.mjs --dist "$DIST" --remote /home/filenyb/www/talk --merge ${{ inputs.backup == false && '--no-backup' || '' }} 2>&1 | tee /tmp/talk-deploy-sftp.log
+      - name: Report failure as an issue
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require("fs");
+            const nl = String.fromCharCode(10);
+            const parts = [];
+            for (const f of ["/tmp/talk-deploy-build.log", "/tmp/talk-deploy-sftp.log"]) {
+              try {
+                const tail = fs.readFileSync(f, "utf8").split(nl).slice(-80).join(nl);
+                parts.push("### " + f + nl + nl + "~~~" + nl + tail + nl + "~~~");
+              } catch {}
+            }
+            if (!parts.length) return;
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: "Talk deploy failed on " + context.sha.slice(0, 7),
+              body: parts.join(nl + nl),
+            });
