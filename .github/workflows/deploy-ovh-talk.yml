@@ -52,7 +52,10 @@ jobs:
           ls -la dist dist/assets 2>/dev/null | head -20 || ls -la .output 2>/dev/null | head -20
       - name: Install deploy dependencies
         working-directory: scripts
-        run: npm ci --no-audit --no-fund
+        run: |
+          set -o pipefail
+          npm ci --no-audit --no-fund 2>&1 | tee /tmp/talk-deploy-deps.log \
+            || npm install --no-audit --no-fund 2>&1 | tee -a /tmp/talk-deploy-deps.log
       - name: Upload to OVH over SFTP
         env:
           OVH_SFTP_PASS: ${{ secrets.OVH_SFTP_PASS }}
@@ -71,7 +74,7 @@ jobs:
             const fs = require("fs");
             const nl = String.fromCharCode(10);
             const parts = [];
-            for (const f of ["/tmp/talk-deploy-build.log", "/tmp/talk-deploy-sftp.log"]) {
+            for (const f of ["/tmp/talk-deploy-build.log", "/tmp/talk-deploy-deps.log", "/tmp/talk-deploy-sftp.log"]) {
               try {
                 const tail = fs.readFileSync(f, "utf8").split(nl).slice(-80).join(nl);
                 parts.push("### " + f + nl + nl + "~~~" + nl + tail + nl + "~~~");
