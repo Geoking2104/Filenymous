@@ -1,0 +1,27 @@
+name: Talk CI
+
+on:
+  push:
+    branches: [main]
+    paths: ["talk/**", ".github/workflows/talk-ci.yml"]
+  pull_request:
+    paths: ["talk/**", ".github/workflows/talk-ci.yml"]
+
+jobs:
+  talk:
+    name: Talk (guards tests + standalone build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        working-directory: talk
+        run: npm install --no-audit --no-fund
+      - name: Guards and model tests
+        working-directory: talk
+        run: npm test
+      - name: Standalone static build (base /talk/)
+        working-directory: talk
+        run: npm run build -- --base=/talk/

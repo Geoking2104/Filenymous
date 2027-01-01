@@ -38,7 +38,8 @@ jobs:
             echo "No talk/package.json found. Place the Talk app at talk/ or adjust the working-directory."
             exit 1
           fi
-          npm ci --no-audit --no-fund
+          # talk/ has no committed lockfile yet: fall back to npm install
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
           npm run build -- --base=/talk/
           ls -la dist dist/assets 2>/dev/null | head -20 || ls -la .output 2>/dev/null | head -20
       - name: Install deploy dependencies
