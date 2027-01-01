@@ -26,8 +26,13 @@ jobs:
           npm install --no-audit --no-fund 2>&1 | tee /tmp/talk-install.log
           code=${PIPESTATUS[0]}
           if [ "$code" != "0" ]; then
+            echo "npm install failed (exit $code), retrying with --legacy-peer-deps..."
+            npm install --no-audit --no-fund --legacy-peer-deps 2>&1 | tee /tmp/talk-install.log
+            code=${PIPESTATUS[0]}
+          fi
+          if [ "$code" != "0" ]; then
             {
-              echo "npm install failed in talk/ with exit code $code."
+              echo "npm install failed in talk/ with exit code $code (after --legacy-peer-deps retry)."
               echo ""
               echo "Last 100 lines of output:"
               echo ""
