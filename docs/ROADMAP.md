@@ -14,6 +14,7 @@
 | Sharewall : CLI / agents IA | Moyen | Dev & IT, agents IA | `npx filenymous wall create|join|mcp` (CLI 0.4.0, non publiée par la PR) : JSON Lines, pont HTTP/SSE local à jeton, serveur MCP stdio. Voir [SHAREWALL.md](SHAREWALL.md#cli-et-agents-ia-filenymous--040) | 🟡 En revue (PR, avec Sharewall) |
 | Sharewall : entrée dans l'extension | Faible | Tous | « Créer un mur » depuis le menu de l'extension (ouvre `#wall-new`) | 📝 Spécifié |
 | Sharewall : SFU optionnel / plus de flux | Élevé | Ateliers > 8 personnes | Au-delà de 2 flux, la bande passante montante de l'hôte limite ; un SFU chiffré de bout en bout (Insertable Streams) est une piste, hors périmètre | 💡 Idée |
+| Talk (messagerie en cercles) | Élevé | Tous, PME, familles | Messagerie chiffrée en « cercles » (AES-GCM-256, secret par cercle dérivé via PBKDF2), locale d'abord : sans compte, sans stockage serveur, messages en RAM/IndexedDB, relais WebSocket optionnel en soft-fail (enveloppes scellées, le serveur ne voit rien), gardes d'accès (invitation, révocation, rétention, archives) couvertes par tests vitest, CI dédiée et déploiement automatique sur filenymous.eu/talk/ à chaque push main. Voir [talk/README.md](../talk/README.md) | ✅ Livré (filenymous.eu/talk/) — relais temps réel en prod à brancher |
 
 Notes :
 - Le canal de signalement ne cache pas l'adresse IP de l'utilisateur au réseau ; pour cela, utiliser Tor Browser. Filenymous ne l'enregistre pas, mais le fournisseur d'accès, le réseau de l'employeur et l'hébergeur en amont peuvent la voir.
@@ -22,3 +23,4 @@ Notes :
 - La CLI nécessite la version du relais qui accepte les clients sans en-tête Origin (PR CLI) ; à redéployer via le workflow openDPE avant usage en production.
 - L'extension navigateur nécessite la version du relais qui accepte les origines `chrome-extension://*` / `moz-extension://*` dans `ALLOWED_ORIGIN` (PR extension) ; à redéployer via le workflow openDPE avant usage en production.
 - Sharewall : ce n'est pas de l'anonymat (les pairs WebRTC voient les adresses IP ; Tor Browser désactive WebRTC, recommander un VPN ou le canal de signalement). Le site ne doit pas être publié avant le relais et le bloc nginx `location = /filenymous-signal/wall { access_log off; }`.
+- Talk : le relais WebSocket est optionnel (soft-fail). En production il n'est pas encore branché : la messagerie fonctionne en local, et la livraison temps réel entre appareils attend l'endpoint Talk du relais `p2p-signal` (nginx + ALLOWED_ORIGIN) puis son redéploiement.
