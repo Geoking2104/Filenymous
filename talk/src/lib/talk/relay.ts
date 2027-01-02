@@ -120,16 +120,41 @@ async function publish(circleId: string, secret: string, payload: Record<string,
   flush();
 }
 
+const DEFAULT_RELAY_URL = "wss://www.opendpe.net/filenymous-signal/talk";
+
+function relayUrl() {
+  const configured = import.meta.env.VITE_TALK_RELAY_URL as string | undefined;
+  if (typeof configured === "string" && configured) return configured;
+  if (import.meta.env.DEV) {
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${location.host}/api/talk`;
+  }
+  return DEFAULT_RELAY_URL;
+}
+
 function connect() {
-  if (!import.meta.env.DEV || connecting || socket) return;
+  if (connecting || socket) return;
   connecting = true;
-  void fetch("/api/talk", { headers: { accept: "application/json" } })
-    .then((res) => res.text())
-    .then((text) => {
-      connecting = false;
-      if (!text.startsWith("{")) return;
-      const proto = location.protocol === "https:" ? "wss:" : "ws:";
-      const next = new WebSocket(`${proto}//${location.host}/api/talk`);
+  if (import.meta.env.DEV && !import.meta.env.VITE_TALK_RELAY_URL) {
+    // Dev only: connect just when a local /api/talk probe answers.
+    void fetch("/api/talk", { headers: { accept: "application/json" } })
+      .then((res) => res.text())
+      .then((text) => {
+        connecting = false;
+        if (!text.startsWith("{")) return;
+        openRelay();
+      })
+      .catch(() => {
+        connecting = false;
+      });
+    return;
+  }
+  connecting = false;
+  openRelay();
+}
+
+function openRelay() {
+      const next = new WebSocket(relayUrl());
       socket = next;
       next.onopen = () => {
         backoff = 1000;
@@ -148,10 +173,6 @@ function connect() {
         backoff = Math.min(backoff * 2, 15_000);
       };
       next.onerror = () => next.close();
-    })
-    .catch(() => {
-      connecting = false;
-    });
 }
 
 async function onFrame(raw: string) {
