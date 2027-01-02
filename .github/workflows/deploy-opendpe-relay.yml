@@ -1,0 +1,107 @@
+name: Deploy p2p-signal relay → openDPE VPS (www.opendpe.net)
+
+# Deploys the WebSocket relay (server.js + modules, including the Talk
+# circles endpoint) to the openDPE VPS over SSH: backup of the running
+# release, upload, npm ci --omit=dev, systemctl restart, public /health
+# check, and an automatic rollback if the health check fails. Runs on
+# every push to main that touches p2p-signal/ or this workflow, or
+# manually from the Actions tab. nginx is never touched: install the
+# talk location block once by hand (p2p-signal/nginx-opendpe-location.conf).
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   OPENDPE_SSH_HOST - VPS host behind www.opendpe.net
+#   OPENDPE_SSH_KEY  - private SSH key of a user allowed to write
+#                      /opt/filenymous-signal and restart the service
+#   OPENDPE_SSH_USER - optional, defaults to root
+#   OPENDPE_SSH_PORT - optional, defaults to 22
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["p2p-signal/**", ".github/workflows/deploy-opendpe-relay.yml"]
+
+concurrency:
+  group: deploy-opendpe-relay
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      SSH_HOST: ${{ secrets.OPENDPE_SSH_HOST }}
+      SSH_KEY: ${{ secrets.OPENDPE_SSH_KEY }}
+      SSH_USER: ${{ secrets.OPENDPE_SSH_USER }}
+      SSH_PORT: ${{ secrets.OPENDPE_SSH_PORT }}
+      APP_DIR: /opt/filenymous-signal/app
+      RELEASES_DIR: /opt/filenymous-signal/releases
+      SERVICE: filenymous-signal
+      HEALTH_URL: https://www.opendpe.net/filenymous-signal/health
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preflight - secrets and SSH setup
+        run: |
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_KEY" ]; then
+            echo "OPENDPE_SSH_HOST or OPENDPE_SSH_KEY is missing."
+            echo "Add them in Settings -> Secrets and variables -> Actions, then re-run this workflow."
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/opendpe_key
+          chmod 600 ~/.ssh/opendpe_key
+          ssh-keyscan -p "${SSH_PORT:-22}" "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+      - name: Backup the current release on the VPS
+        run: |
+          set -o pipefail
+          echo "DEPLOY_STARTED=1" >> "$GITHUB_ENV"
+          ssh -i ~/.ssh/opendpe_key -p "${SSH_PORT:-22}" "${SSH_USER:-root}@${SSH_HOST}" \
+            "set -e; mkdir -p $RELEASES_DIR; if [ -d $APP_DIR ]; then cp -a $APP_DIR $RELEASES_DIR/app-\$(date +%Y%m%d-%H%M%S); fi; ls -1dt $RELEASES_DIR/app-* 2>/dev/null | head -3" 2>&1 | tee /tmp/relay-deploy.log
+      - name: Upload the relay files
+        run: |
+          set -o pipefail
+          scp -i ~/.ssh/opendpe_key -P "${SSH_PORT:-22}" \
+            p2p-signal/*.js p2p-signal/package.json p2p-signal/package-lock.json \
+            "${SSH_USER:-root}@${SSH_HOST}:$APP_DIR/" 2>&1 | tee -a /tmp/relay-deploy.log
+      - name: Install dependencies and restart the service
+        run: |
+          set -o pipefail
+          ssh -i ~/.ssh/opendpe_key -p "${SSH_PORT:-22}" "${SSH_USER:-root}@${SSH_HOST}" \
+            "set -e; cd $APP_DIR; npm ci --omit=dev --no-audit --no-fund; systemctl restart $SERVICE; sleep 2; systemctl is-active --quiet $SERVICE; systemctl status $SERVICE --no-pager -n 3 | head -12" 2>&1 | tee -a /tmp/relay-deploy.log
+      - name: Health check (public)
+        run: |
+          set -o pipefail
+          for i in 1 2 3 4 5; do
+            body=$(curl -fsS "$HEALTH_URL" 2>&1) || true
+            if printf '%s' "$body" | grep -q '"ok":true' && printf '%s' "$body" | grep -q '"talk"'; then
+              printf 'Relay is healthy: %s\n' "$body" | tee -a /tmp/relay-deploy.log
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Health check failed on $HEALTH_URL" | tee -a /tmp/relay-deploy.log
+          exit 1
+      - name: Rollback to the previous release
+        if: failure() && env.DEPLOY_STARTED == '1'
+        run: |
+          set -o pipefail
+          ssh -i ~/.ssh/opendpe_key -p "${SSH_PORT:-22}" "${SSH_USER:-root}@${SSH_HOST}" \
+            "set -e; latest=\$(ls -1dt $RELEASES_DIR/app-* | head -1); rm -rf $APP_DIR; cp -a \"\$latest\" $APP_DIR; cd $APP_DIR; npm ci --omit=dev --no-audit --no-fund; systemctl restart $SERVICE; sleep 2; systemctl is-active --quiet $SERVICE" 2>&1 | tee -a /tmp/relay-deploy.log \
+            || { echo "ROLLBACK FAILED - the VPS needs manual attention" | tee -a /tmp/relay-deploy.log; exit 1; }
+      - name: Report failure as an issue
+        if: failure() && env.DEPLOY_STARTED == '1'
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require("fs");
+            const nl = String.fromCharCode(10);
+            let tail = "";
+            try { tail = fs.readFileSync("/tmp/relay-deploy.log", "utf8").split(nl).slice(-80).join(nl); } catch {}
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: "Relay deploy failed on " + context.sha.slice(0, 7),
+              body: "The deploy-opendpe-relay workflow failed and an automatic rollback was attempted. Log tail:" + nl + nl + "~~~" + nl + tail + nl + "~~~",
+            });
