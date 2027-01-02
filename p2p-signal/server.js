@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { createVault, SECURITY_HEADERS } from "./vault.js";
 import { createReports } from "./reports.js";
 import { createAsync } from "./async.js";
+import { createTalk } from "./talk.js";
 
 const port = Number(process.env.PORT || 8789);
 const allowedOrigins = (process.env.ALLOWED_ORIGIN || "")
@@ -403,6 +404,9 @@ const reports = createReports({ clientIp, securityHeaders: SECURITY_HEADERS });
 // Redis client and disk directory, and any failure there only answers 503 on
 // /api/async/* — WebSocket signalling and P2P transfers are unaffected.
 const asyncRelay = createAsync({ clientIp, securityHeaders: SECURITY_HEADERS });
+// Talk circles: optional relay of sealed (client-encrypted) envelopes between
+// the online members of a circle. Membership lives in RAM only.
+const talkRelay = createTalk();
 
 function httpHandler(req, res) {
   const path = (req.url || "/").split("?")[0].replace(/^\/filenymous-signal/, "") || "/";
@@ -436,7 +440,7 @@ function httpHandler(req, res) {
   }
   if (req.method === "GET" && (path === "/health" || path === "/healthz")) {
     res.writeHead(200, headers);
-    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, roomSessions: roomSessions.size, drops: drops.size, walls: walls.size, turn: TURN_URLS.length > 0, async: asyncRelay.enabled() }));
+    return res.end(JSON.stringify({ ok: true, rooms: rooms.size, roomSessions: roomSessions.size, drops: drops.size, walls: walls.size, turn: TURN_URLS.length > 0, async: asyncRelay.enabled(), talk: talkRelay.stats() }));
   }
   if (req.method === "GET" && path === "/ice") {
     if (origin && !originAllowed(origin)) {
@@ -493,6 +497,7 @@ dropSweepTimer.unref?.();
 wss.on("connection", (ws, req) => {
   ws.clientIp = clientIp(req);
   ws.isAlive = true;
+  ws.isTalk = talkRelay.isTalkPath(req.url || "/");
   ws.on("pong", () => { ws.isAlive = true; });
   ws.on("message", raw => {
     let msg;
@@ -505,6 +510,11 @@ wss.on("connection", (ws, req) => {
 
     if (!checkRateLimit(ws)) {
       send(ws, { type: "error", error: "rate-limited" });
+      return;
+    }
+
+    if (ws.isTalk) {
+      talkRelay.onMessage(ws, msg);
       return;
     }
 
@@ -871,8 +881,8 @@ wss.on("connection", (ws, req) => {
     send(ws, { type: "error", error: "unknown-type" });
   });
 
-  ws.on("close", () => leave(ws));
-  ws.on("error", () => leave(ws));
+  ws.on("close", () => { talkRelay.leave(ws); leave(ws); });
+  ws.on("error", () => { talkRelay.leave(ws); leave(ws); });
 });
 
 httpServer.listen(port, () => {

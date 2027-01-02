@@ -14,7 +14,8 @@ npm start          # ws://127.0.0.1:8789, http://127.0.0.1:8789/health
 | Path | Purpose |
 |---|---|
 | `ws(s)://…/` | Signaling (`join`, `signal`, `leave`, `room-*`). A browser Origin must match `ALLOWED_ORIGIN`; clients without an Origin header (the Filenymous CLI) are accepted, and browser-extension origins when listed (see below). |
-| `GET /health` | `{ ok, rooms, roomSessions, turn }`, for monitoring. |
+| `ws(s)://…/talk` | Talk circles: fan-out of sealed AES-GCM envelopes between the online members of a circle (frames `{ v: 1, op: "join" | "send" | "ping" }`, answers `joined` / `deliver` / `pong`). Boxes are opaque to the server, membership lives in RAM only, nothing is stored. Requires the Talk origin in `ALLOWED_ORIGIN`. |
+| `GET /health` | `{ ok, rooms, roomSessions, drops, walls, talk, turn, async }`, for monitoring. |
 | `/api/async/…` | Optional async relay (FR-01), **off** unless `ASYNC_RELAY_ENABLED=1`: encrypted chunks on disk, metadata in Redis, see `docs/PROTOCOL-ASYNC.md`. Answers `404 async-disabled` when off. |
 | `GET /ice` | `{ iceServers }` for `RTCPeerConnection`: STUN plus short-lived TURN credentials. CORS is limited to `ALLOWED_ORIGIN`. |
 
@@ -46,7 +47,7 @@ Keep secrets in `/etc/filenymous-signal.env` (loaded by `filenymous-signal.servi
 
 1. Copy `server.js`, `vault.js`, `reports.js`, `async.js`, `package.json` and `package-lock.json` to `/opt/filenymous-signal/app`, then run `npm ci --omit=dev`.
 2. Install `filenymous-signal.service` in `/etc/systemd/system/`, create `/etc/filenymous-signal.env` (mode 0640, owned by root:filenymous-signal) with `TURN_URLS` and `TURN_SECRET`, then run `systemctl daemon-reload && systemctl restart filenymous-signal`.
-3. Make sure the nginx snippet `filenymous-signal-location.conf` matches `nginx-opendpe-location.conf`: WebSocket upgrade headers, `X-Real-IP`, and 3600 s timeouts. Then run `nginx -t && systemctl reload nginx`.
+3. Make sure the nginx snippet `filenymous-signal-location.conf` matches `nginx-opendpe-location.conf`: WebSocket upgrade headers, `X-Real-IP`, and 3600 s timeouts. Then run `nginx -t && systemctl reload nginx`. Talk needs the `location = /filenymous-signal/talk` block (connections never logged) and `https://filenymous.eu` in `ALLOWED_ORIGIN`; the built app connects to `wss://www.opendpe.net/filenymous-signal/talk`.
 4. Check it: `curl https://www.opendpe.net/filenymous-signal/health` and `curl -H 'Origin: https://filenymous.eu' https://www.opendpe.net/filenymous-signal/ice`.
 
 ### TURN (coturn)
