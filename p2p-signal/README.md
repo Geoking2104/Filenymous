@@ -45,7 +45,10 @@ Keep secrets in `/etc/filenymous-signal.env` (loaded by `filenymous-signal.servi
 
 ## Production deployment (www.opendpe.net)
 
-1. Copy `server.js`, `vault.js`, `reports.js`, `async.js`, `package.json` and `package-lock.json` to `/opt/filenymous-signal/app`, then run `npm ci --omit=dev`.
+**Automated:** the GitHub workflow [`.github/workflows/deploy-opendpe-relay.yml`](../.github/workflows/deploy-opendpe-relay.yml) deploys on every push to main that touches `p2p-signal/` (or on manual dispatch): backup of the running release, upload, `npm ci --omit=dev`, service restart, public `/health` check, automatic rollback on failure. It needs the `OPENDPE_SSH_HOST` and `OPENDPE_SSH_KEY` repository secrets (plus optional `OPENDPE_SSH_USER`, default `root`, and `OPENDPE_SSH_PORT`, default `22`) and never touches nginx. The manual steps below remain the reference and the fallback.
+
+
+1. Copy `server.js`, `vault.js`, `reports.js`, `async.js`, `talk.js`, `package.json` and `package-lock.json` to `/opt/filenymous-signal/app`, then run `npm ci --omit=dev`.
 2. Install `filenymous-signal.service` in `/etc/systemd/system/`, create `/etc/filenymous-signal.env` (mode 0640, owned by root:filenymous-signal) with `TURN_URLS` and `TURN_SECRET`, then run `systemctl daemon-reload && systemctl restart filenymous-signal`.
 3. Make sure the nginx snippet `filenymous-signal-location.conf` matches `nginx-opendpe-location.conf`: WebSocket upgrade headers, `X-Real-IP`, and 3600 s timeouts. Then run `nginx -t && systemctl reload nginx`. Talk needs the `location = /filenymous-signal/talk` block (connections never logged) and `https://filenymous.eu` in `ALLOWED_ORIGIN`; the built app connects to `wss://www.opendpe.net/filenymous-signal/talk`.
 4. Check it: `curl https://www.opendpe.net/filenymous-signal/health` and `curl -H 'Origin: https://filenymous.eu' https://www.opendpe.net/filenymous-signal/ice`.
